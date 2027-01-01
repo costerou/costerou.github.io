@@ -1,7 +1,7 @@
 namespace blog
 
 priv const ORIGIN: str = "https://costerou.github.io"
-priv const TAGLINE: str = "Notes on what I’m learning, making, and noticing."
+priv const TAGLINE: str = "my thoughts and other archive worthy moments in my life, documented here on my blog."
 
 priv struct Page {
     title: str,
@@ -43,7 +43,7 @@ priv fn page(meta: Page, content: str) -> str {
           if (theme) document.documentElement.dataset.theme = theme
         } catch {}
       </script>
-      <link rel="stylesheet" href="/style.css?v=2">
+      <link rel="stylesheet" href="/style.css?v=3">
     </head>
     <body>
       <header>
@@ -74,7 +74,7 @@ priv fn page(meta: Page, content: str) -> str {
         }
       </script>
       $content
-      <footer><span>© Cody Rouse</span><a href="https://blood-lang.org/">Built with <svg viewBox="0 0 16 20" aria-hidden="true"><path fill="#cf5144" d="M8 0C7 4 1 9 1 13a7 7 0 0 0 14 0C15 9 9 4 8 0Z"/></svg> Blood</a></footer>
+      <footer>© Cody Rouse</footer>
     </body>
     </html>
     """
@@ -102,7 +102,7 @@ priv fn home(links: str) -> str {
             <div class="portrait"><img src="/profile.jpg" alt="Cody Rouse" width="512" height="512"></div>
             <div>
               <h1>Cody Rouse</h1>
-              <p class="tagline">$TAGLINE</p>
+              <p class="tagline">$TAGLINE also check out my <a href="https://www.youtube.com/@justaguynamedcody/">youtube channel</a>.</p>
             </div>
           </div>
           <section>
