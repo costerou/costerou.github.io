@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Blog Studio</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/app.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <aside id="library">
+    <header>
+      <svg width="31" height="31" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true">
+        <path d="M2 6q7-3 14 2 7-5 14-2v20q-7-3-14 1-7-4-14-1zM16 8v19M6 11q3-1 6 1m-6 4q3-1 6 1m8-5q3-2 6-1m-6 6q3-2 6-1"/>
+      </svg>
+      <h1>Blog Studio</h1>
+      <button class="compact" id="closeLibrary" aria-label="Close posts">×</button>
+    </header>
+    <button id="newPost" class="primary">＋ New Post</button>
+    <input id="search" type="search" placeholder="Search posts…" aria-label="Search posts">
+    <nav id="filters" aria-label="Post status">
+      <button data-filter="">All</button><button data-filter="published">Published</button>
+      <button data-filter="draft">Drafts</button><button data-filter="scheduled">Scheduled</button>
+    </nav>
+    <select id="tagFilter" aria-label="Filter by tag"></select>
+    <div id="list" aria-label="Posts"></div>
+    <footer><img width="32" height="32" src="/profile.jpg" alt="">costerou.github.io</footer>
+  </aside>
+  <main>
+    <header class="bar">
+      <button id="postsButton" aria-controls="library">☰ Posts</button>
+      <button id="git" title="Refresh repository status">Checking Git…</button>
+      <span class="space"></span>
+      <button id="theme" aria-label="Toggle color theme"></button>
+      <button id="build">Rebuild Site</button>
+      <button id="save" title="Save locally (Ctrl or ⌘ S)">Save</button>
+      <button id="publish" class="primary" title="Publish (Ctrl or ⌘ Shift P)">Publish ↗</button>
+    </header>
+    <section class="controls">
+      <div class="group" id="views" aria-label="Workspace view">
+        <button data-view="editor">Editor</button><button data-view="split">Split</button><button data-view="preview">Preview</button>
+      </div>
+      <div class="group" id="widths" hidden>
+        <button data-width="desktop" aria-pressed="true">Desktop</button><button data-width="mobile">Mobile</button>
+      </div>
+      <span class="space"></span>
+      <button id="mediaButton">Media</button><button id="detailsButton">Post details</button>
+    </section>
+    <div id="workspace" data-view="editor">
+      <section id="editor">
+        <div class="byline"><span id="badge"></span><span id="dateLabel"></span><span id="legacy" hidden>Legacy · read-only</span></div>
+        <input id="title" placeholder="Untitled post" aria-label="Title" autocomplete="off">
+        <div id="toolbar" role="toolbar" aria-label="Markdown tools">
+          <button data-tool="h2" title="Heading 2">H2</button><button data-tool="h3" title="Heading 3">H3</button>
+          <button data-tool="bold" title="Bold"><b>B</b></button><button data-tool="italic" title="Italic"><i>I</i></button>
+          <button data-tool="link">Link</button><button data-tool="quote">Quote</button><button data-tool="code">Code</button>
+          <button data-tool="callout">Callout</button><button data-tool="gallery">Gallery</button><button data-tool="youtube">YouTube</button>
+          <button data-tool="image">＋ Image</button><button data-tool="video">＋ Video</button><button data-tool="audio">＋ Audio</button>
+        </div>
+        <textarea id="body" aria-label="Markdown body" placeholder="Start writing in Markdown…"></textarea>
+      </section>
+      <section id="previewPane">
+        <p id="previewNote" role="status"></p>
+        <iframe title="Site preview" sandbox=""></iframe>
+      </section>
+    </div>
+    <footer><span id="saveState" role="status"></span><span class="space"></span><span id="count"></span></footer>
+  </main>
+  <dialog id="details" class="drawer" aria-labelledby="detailsHeading">
+    <header><h2 id="detailsHeading">Post details</h2><button data-close aria-label="Close details">×</button></header>
+    <fieldset>
+      <label>Slug<input id="slug" maxlength="80" placeholder="my-first-post"></label>
+      <small id="slugHint"></small>
+      <div class="row">
+        <label>Date<input type="date" id="date"></label>
+        <label>Status<select id="status"><option value="draft">Draft</option><option value="published">Published</option></select></label>
+      </div>
+      <label>Publish at (local time)<input id="publish_at" type="datetime-local" step="1"></label>
+      <small>Leave empty to use midnight UTC on the post date. Drafts stay hidden.</small>
+      <label>Tags<input id="tags" placeholder="Type a tag and press Enter"></label>
+      <div id="chips"></div>
+      <label>Excerpt / SEO description<textarea id="excerpt" rows="4"></textarea></label>
+      <label>Cover image<select id="cover"></select></label>
+      <img id="coverPreview" hidden alt="">
+      <button id="uploadCover">Upload cover</button>
+      <label>Cover alt text<input id="cover_alt" placeholder="Describe the image"></label>
+      <button id="deletePost" class="danger">Delete post</button>
+    </fieldset>
+    <button data-close class="primary">Done</button>
+  </dialog>
+  <dialog id="media" class="drawer" aria-labelledby="mediaHeading">
+    <header><h2 id="mediaHeading">Post media</h2><button data-close aria-label="Close media">×</button></header>
+    <p>JPEG, PNG and WebP up to 20 MiB. MP4, WebM, MP3 and Ogg up to 100 MiB.</p>
+    <button id="addFiles">＋ Upload files</button>
+    <div id="files"></div>
+    <footer><button id="insertGallery" class="primary">Insert gallery</button><button data-close>Done</button></footer>
+  </dialog>
+  <dialog id="release" aria-labelledby="publishHeading">
+    <header><h2 id="publishHeading">Publish post</h2><button data-close aria-label="Close publish">×</button></header>
+    <div id="proposal">
+      <p id="summary"></p>
+      <label>Commit message<input id="message"></label>
+      <p id="warning"></p>
+      <p id="repo"></p>
+      <button id="push" class="primary">Publish</button>
+    </div>
+    <p id="feedback" role="status"></p>
+  </dialog>
+  <input type="file" id="picker" hidden>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>
