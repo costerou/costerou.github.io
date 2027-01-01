@@ -68,7 +68,8 @@ priv fn generate(origin: str, posts: Vec<Post>) needs { std.sys.Fs } fails { std
         if std.sys.Fs.exists(path)? { std.sys.Fs.remove_tree(path)? }
         std.sys.Fs.make_dir_all(path)?
     }
-    for asset in ["profile.jpg", "favicon.svg", "newsreader.woff2", "dm-sans.woff2",
+    for asset in ["profile.jpg", "favicon.ico", "favicon-32.png", "apple-touch-icon.png",
+                  "favicon-192.png", "favicon-512.png", "favicon.svg", "newsreader.woff2", "dm-sans.woff2",
                   "newsreader-LICENSE.txt", "dm-sans-LICENSE.txt"] {
         std.sys.Fs.write("site/$asset", std.sys.Fs.read("assets/$asset")?)?
     }

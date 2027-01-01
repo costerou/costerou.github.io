@@ -126,7 +126,8 @@ test "scheduled publication updates home, feeds, sitemap, tags and media togethe
             std.sys.Fs.make_dir_all("assets/posts/$slug")?
             std.sys.write_text("assets/posts/$slug/a.jpg", "jpg")?
         }
-        for asset in ["profile.jpg", "favicon.svg", "newsreader.woff2", "dm-sans.woff2",
+        for asset in ["profile.jpg", "favicon.ico", "favicon-32.png", "apple-touch-icon.png",
+                      "favicon-192.png", "favicon-512.png", "favicon.svg", "newsreader.woff2", "dm-sans.woff2",
                       "newsreader-LICENSE.txt", "dm-sans-LICENSE.txt"] {
             std.sys.write_text("assets/$asset", "file")?
         }
@@ -186,6 +187,14 @@ test "zero-post home retains the portrait, ambient lighting, theme and animated 
     assert empty.contains("<meta name=\"description\" content=\"$TAGLINE\">")
     assert empty.contains("<meta property=\"og:description\" content=\"$TAGLINE\">")
     let link = "<a href=\"https://www.youtube.com/@justaguynamedcody/\">youtube</a>"
+    assert !empty.contains("github.com/costerou") && empty.contains("Toggle dark mode")
+    let header = empty.split("</header>")[0].clone()
+    assert header.contains("https://www.youtube.com/@justaguynamedcody/")
+    assert header.contains("https://www.instagram.com/codysrouse/")
+    assert empty.contains("class=\"home-link\"")
+    for icon in ["favicon.svg", "favicon.ico", "favicon-32.png", "apple-touch-icon.png", "favicon-192.png", "favicon-512.png"] {
+        assert empty.contains("href=\"/$icon?v=4\"")
+    }
     assert empty.contains(link)
     assert empty.replace(link, "youtube").contains("<p class=\"tagline\">${html.escape_text(TAGLINE)}</p>")
     assert !home(ORIGIN, "<li>Post</li>").contains("First posts coming soon")

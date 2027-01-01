@@ -47,7 +47,8 @@ priv fn static_file(parts: Vec<str>) -> http.Response needs { std.sys.Fs } fails
     let path = std.text.join(parts, "/")
     let file = if path.is_empty() { "studio/web/index.html" }
         else if path == "style.css" { "src/style.css" }
-        else if ["profile.jpg","favicon.svg","newsreader.woff2","dm-sans.woff2"].to_vec().contains(path) { "assets/$path" }
+        else if ["profile.jpg","favicon.ico", "favicon-32.png", "apple-touch-icon.png",
+                 "favicon-192.png", "favicon-512.png", "favicon.svg","newsreader.woff2","dm-sans.woff2"].to_vec().contains(path) { "assets/$path" }
         else if path.starts_with("assets/") { path.clone() }
         else if path.starts_with("preview-site/") { "site/${path.strip_prefix("preview-site/") ?? ""}" }
         else { "studio/web/$path" }
