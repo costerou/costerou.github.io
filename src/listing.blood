@@ -50,6 +50,13 @@ priv fn summary_html(p: Post) -> str {
     out
 }
 
+priv fn post_description(p: Post) -> str {
+    if !p.excerpt.trim().is_empty() { return p.excerpt.trim() }
+    let summary = summary_html(p)
+    if summary.is_empty() { return "${p.title} — a post by Cody Rouse." }
+    summary.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&")
+}
+
 priv fn post_link(p: Post) -> str {
     let thumb = if p.cover.is_empty() { "" } else {
         "<img loading=\"lazy\" src=\"${html.escape_attr(p.cover)}\" alt=\"${html.escape_attr(p.cover_alt)}\">"

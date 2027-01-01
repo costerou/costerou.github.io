@@ -15,16 +15,16 @@ priv fn syndicate(origin: str, posts: Vec<Post>, tags: Vec<str>) needs { std.sys
     let sitemap = """
         <?xml version="1.0" encoding="UTF-8"?>
         <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-        <url><loc>$origin/</loc></url><url><loc>$origin/tags/</loc></url>
         """
-    for tag in tags { sitemap.push("<url><loc>$origin/tags/$tag.html</loc></url>") }
+    let index_date = SITE_UPDATED
     let entries = ""
     let latest = "1970-01-01T00:00:00Z"
     for p in posts {
         let link = "$origin${html.escape_text(url(p))}"
         let title = html.escape_text(p.title)
         let summary = if p.excerpt.is_empty() { title.clone() } else { html.escape_text(p.excerpt) }
-        let updated = if p.updated.is_empty() { p.instant.clone() } else { p.updated.clone() }
+        let updated = modified(p)
+        if updated > index_date { index_date = updated.clone() }
         if updated > latest { latest = updated.clone() }
         sitemap.push("<url><loc>$link</loc><lastmod>$updated</lastmod></url>")
         rss.push("""
@@ -36,6 +36,16 @@ priv fn syndicate(origin: str, posts: Vec<Post>, tags: Vec<str>) needs { std.sys
             <published>${p.instant}</published><updated>$updated</updated><summary>$summary</summary></entry>
             """)
     }
+    for path in ["/", "/tags/"] {
+        sitemap.push("<url><loc>$origin$path</loc><lastmod>$index_date</lastmod></url>")
+    }
+    for tag in tags {
+        let date = SITE_UPDATED
+        for p in posts {
+            if p.tags.contains(tag) && modified(p) > date { date = modified(p) }
+        }
+        sitemap.push("<url><loc>$origin/tags/$tag.html</loc><lastmod>$date</lastmod></url>")
+    }
     let atom = """
         <?xml version="1.0" encoding="UTF-8"?>
         <feed xmlns="http://www.w3.org/2005/Atom">
@@ -43,6 +53,7 @@ priv fn syndicate(origin: str, posts: Vec<Post>, tags: Vec<str>) needs { std.sys
         <id>$origin/</id><link href="$origin/"/><link rel="self" href="$origin/atom.xml"/>
         <updated>$latest</updated>$entries</feed>
         """
+    std.sys.write_text("site/robots.txt", "User-agent: *\nAllow: /\nSitemap: $origin/sitemap.xml\n")?
     std.sys.write_text("site/rss.xml", "$rss</channel></rss>")?
     std.sys.write_text("site/atom.xml", atom)?
     std.sys.write_text("site/sitemap.xml", "$sitemap</urlset>")?

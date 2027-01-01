@@ -1,0 +1,45 @@
+namespace blog
+
+priv const GOOGLE_SITE_VERIFICATION: str = ""
+// Stable fallback for empty indexes and legacy posts with no recorded date.
+priv const SITE_UPDATED: str = "2027-01-01T00:00:00Z"
+
+priv fn modified(p: Post) -> str {
+    if p.legacy && !p.name.starts_with(p.date) { return SITE_UPDATED }
+    if p.updated > p.instant { p.updated.clone() } else { p.instant.clone() }
+}
+
+priv fn verification(path: str) -> str {
+    if path != "/" || GOOGLE_SITE_VERIFICATION.is_empty() { return "" }
+    "<meta name=\"google-site-verification\" content=\"${html.escape_attr(GOOGLE_SITE_VERIFICATION)}\">"
+}
+
+priv fn structured_data(meta: Page) -> str {
+    let origin = meta.origin
+    let person = """
+        {"@type":"Person","@id":"$origin/#cody","name":"Cody Rouse","url":"$origin/",
+         "image":"$origin/profile.jpg","sameAs":["$YOUTUBE","$INSTAGRAM"]}
+        """
+    let entity = if meta.path == "/" {
+        """
+        {"@type":["WebSite","Blog"],"@id":"$origin/#blog","url":"$origin/",
+         "name":"Cody Rouse — Blog","description":${std.json.encode(TAGLINE)},
+         "author":{"@id":"$origin/#cody"},"inLanguage":"en"}
+        """
+    } else if meta.kind == "article" {
+        let dates = if meta.published.is_empty() { "" } else {
+            "\"datePublished\":\"${meta.published}\",\"dateModified\":\"${meta.modified}\","
+        }
+        """
+        {"@type":"BlogPosting","@id":"$origin${meta.path}#article","url":"$origin${meta.path}",
+         "mainEntityOfPage":"$origin${meta.path}","headline":${std.json.encode(meta.headline)},
+         "description":${std.json.encode(meta.description)},"image":"$origin${meta.image}",
+         $dates"author":{"@id":"$origin/#cody"},"isPartOf":{"@id":"$origin/#blog"},"inLanguage":"en"}
+        """
+    } else { return "" }
+    // HTML parsers recognize closing script tags even inside JSON strings.
+    let data = """
+        {"@context":"https://schema.org","@graph":[$person,$entity]}
+        """
+    "<script type=\"application/ld+json\">${data.replace("<", "\\u003c")}</script>"
+}

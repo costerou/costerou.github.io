@@ -143,6 +143,11 @@ test "scheduled publication updates home, feeds, sitemap, tags and media togethe
         let origin = site_origin()?
         assert origin == "https://example.org"
         generate(origin, due)?
+        assert std.sys.Fs.read_text("site/robots.txt")? == "User-agent: *\nAllow: /\nSitemap: $origin/sitemap.xml\n"
+        let map = std.sys.Fs.read_text("site/sitemap.xml")?
+        for path in ["/", "/tags/", "/tags/food.html", "/posts/tea.html"] {
+            assert map.contains("<loc>$origin$path</loc><lastmod>2027-01-01T00:00:01Z</lastmod>")
+        }
         assert std.sys.Fs.read_text("site/CNAME")? == "example.org\n"
         let page = std.sys.Fs.read_text("site/posts/tea.html")?
         assert page.contains("rel=\"canonical\" href=\"$origin/posts/tea.html\"")
@@ -193,7 +198,7 @@ test "zero-post home retains the portrait, ambient lighting, theme and animated 
     assert header.contains("https://www.instagram.com/codysrouse/")
     assert empty.contains("class=\"home-link\"")
     for icon in ["favicon.svg", "favicon.ico", "favicon-32.png", "apple-touch-icon.png", "favicon-192.png", "favicon-512.png"] {
-        assert empty.contains("href=\"/$icon?v=4\"")
+        assert empty.contains("href=\"/$icon?v=5\"")
     }
     assert header.contains(YOUTUBE_ICON) && YOUTUBE_ICON.contains("aria-hidden=\"true\"")
     assert empty.contains(link)
@@ -231,5 +236,19 @@ test "navigation follows publication order and Studio replaces the current entry
         std.sys.write_text("temp/b.md", fixture("b", ""))?
         preview(ORIGIN, "temp/b.md", "out", now)?
         assert std.sys.Fs.read_text("out")? == post_page(ORIGIN, posts[1], middle)
+    }
+}
+
+test "search metadata is valid JSON and post text cannot close its script" {
+    let p = parse_post("tea.md", fixture("tea", "excerpt: Tea & toast").replace("Tea & Toast", "Tea </script> & \"Toast\""))?
+    let index = home("https://example.org", "")
+    let article = post_page("https://example.org", p)
+    assert index.contains("<title>Cody Rouse — Blog</title>")
+    assert !index.contains("google-site-verification")
+    assert article.contains("BlogPosting") && article.contains("datePublished")
+    for page in [index, article] {
+        let data = page.split("<script type=\"application/ld+json\">")[1].split("</script>")[0].clone()
+        let _ = std.json.decode<std.json.Value>(data)?
+        assert data.contains("Person") && data.contains(YOUTUBE) && data.contains(INSTAGRAM)
     }
 }

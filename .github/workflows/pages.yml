@@ -38,6 +38,8 @@ jobs:
           if [ -f CNAME ]; then cp CNAME site/CNAME; fi
           test -s site/index.html
           test -s site/profile.jpg
+          test -s site/robots.txt
+          test -s site/sitemap.xml
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site
