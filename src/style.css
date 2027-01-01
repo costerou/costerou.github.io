@@ -11,14 +11,14 @@
 :root {
   color-scheme: light;
   --column: 46rem;
-  --paper: light-dark(#fcfbf9, #222224);
+  --paper: light-dark(#f8f0e3, #241f1b);
   background: var(--paper);
-  --ink: light-dark(#262527, #f6f5f2);
-  --muted: light-dark(#605f62, #c5c5c9);
-  --rule: light-dark(#e3e0dd, #474749);
+  --ink: light-dark(#37281f, #f8edde);
+  --muted: light-dark(#695545, #d1beab);
+  --rule: light-dark(#ded0bc, #4b3e33);
   --accent: light-dark(#955437, #edb990);
   --binding: light-dark(#c17b50, #e3a878);
-  --page: light-dark(#fffaf1, #39393c);
+  --page: light-dark(#fff8ec, #3d322a);
   --serif: Newsreader, Georgia, serif;
 }
 @media (prefers-color-scheme: dark) {
@@ -36,49 +36,51 @@ body {
   min-height: 100svh;
   font: 1rem/1.6 "DM Sans", sans-serif;
   color: var(--ink);
-  background: var(--paper);
 }
-.matrix {
-  display: none;
+.ambient {
+  /* The portrait's honey, clay and olive tones stay outside the reading column. */
+  --honey: light-dark(#e9b18c80, #e9b18c42);
+  --clay: light-dark(#d494715c, #d4947136);
+  --olive: light-dark(#89864d45, #a7a25932);
+  --edge: calc(50% - var(--column) / 2 - 1rem);
   position: fixed;
   inset: 0;
-  overflow: hidden;
   z-index: -1;
   pointer-events: none;
-  background: #ffffff16;
-  /* Leave the reading column and an extra 2rem on each side completely clear. */
-  --clear: calc(var(--column) / 2 + 2rem);
-  mask-image: radial-gradient(circle, black .75px, transparent 1.4px),
-              linear-gradient(90deg,
-                black calc(50% - var(--clear) - 12rem),
-                transparent calc(50% - var(--clear)),
-                transparent calc(50% + var(--clear)),
-                black calc(50% + var(--clear) + 12rem));
-  mask-size: 24px 24px, 100% 100%;
-  mask-composite: intersect;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, black, transparent var(--edge),
+                             transparent calc(100% - var(--edge)), black);
 }
-@supports (mask-composite: intersect) {
-  @media (min-width: 54rem) {
-    [data-theme="dark"] .matrix { display: block; }
-  }
-  @media (min-width: 54rem) and (prefers-color-scheme: dark) {
-    :root:not([data-theme]) .matrix { display: block; }
-  }
+.ambient::before, .ambient::after {
+  content: "";
+  position: absolute;
+  inset: -12%;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .matrix::before {
-    content: "";
-    position: absolute;
-    inset: -480px 0 0;
-    background:
-      radial-gradient(ellipse 22px 105px at 36px 130px, #ffffff33, transparent),
-      radial-gradient(ellipse 22px 80px at 132px 370px, #ffffff24, transparent),
-      radial-gradient(ellipse 22px 110px at 252px 215px, #ffffff2b, transparent);
-    background-size: 336px 480px;
-    animation: drift 26s linear infinite;
+.ambient::before {
+  background:
+    radial-gradient(ellipse 42% 53% at 86% 25%, var(--honey), transparent),
+    radial-gradient(ellipse 36% 46% at 12% 85%, var(--clay), transparent);
+}
+.ambient::after {
+  background:
+    radial-gradient(ellipse 35% 45% at 12% 27%, var(--olive), transparent),
+    radial-gradient(ellipse 34% 42% at 88% 86%, var(--olive), transparent);
+}
+/* On small screens, use a stationary wash at the top and bottom. */
+@media (max-width: 56rem) {
+  .ambient {
+    mask-image: linear-gradient(black, transparent 19%, transparent 81%, black);
+    opacity: .65;
   }
 }
-@keyframes drift { to { transform: translateY(480px); } }
+@media (min-width: 56.01rem) and (prefers-reduced-motion: no-preference) {
+  .ambient::before { animation: glow 16s ease-in-out -5s infinite alternate; }
+  .ambient::after { animation: glow 21s ease-in-out -12s infinite alternate-reverse; }
+}
+@keyframes glow {
+  from { opacity: .46; transform: translate(-3%, -7%); }
+  to { opacity: 1; transform: translate(3%, 7%); }
+}
 a { color: inherit; text-underline-offset: .2em; }
 a:hover { color: var(--accent); }
 header, nav, nav a, button, .intro, section h2 {
