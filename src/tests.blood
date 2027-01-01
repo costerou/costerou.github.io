@@ -182,7 +182,12 @@ test "zero-post home retains the portrait, ambient lighting, theme and animated 
     let empty = home(ORIGIN, "")
     assert empty.contains("First posts coming soon") && empty.contains("class=\"rays\"")
     assert empty.contains("class=\"portrait\"") && empty.contains("class=\"ambient\"")
-    assert empty.contains("localStorage.getItem('theme')") && empty.contains(TAGLINE)
+    assert empty.contains("localStorage.getItem('theme')")
+    assert empty.contains("<meta name=\"description\" content=\"$TAGLINE\">")
+    assert empty.contains("<meta property=\"og:description\" content=\"$TAGLINE\">")
+    let link = "<a href=\"https://www.youtube.com/@justaguynamedcody/\">youtube</a>"
+    assert empty.contains(link)
+    assert empty.replace(link, "youtube").contains("<p class=\"tagline\">${html.escape_text(TAGLINE)}</p>")
     assert !home(ORIGIN, "<li>Post</li>").contains("First posts coming soon")
 }
 

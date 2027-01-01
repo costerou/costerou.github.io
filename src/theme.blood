@@ -1,7 +1,7 @@
 namespace blog
 
 priv const ORIGIN: str = "https://costerou.github.io"
-priv const TAGLINE: str = "my thoughts and other archive worthy moments in my life, documented here on my blog."
+priv const TAGLINE: str = "i make videos about changing my life for the better to help people who also feel like their life has been in a rut, it only takes one small step at a time, follow my journey on my youtube and other social medias, and obviously this blog as well if you're interested."
 
 priv struct Page {
     title: str,
@@ -29,7 +29,7 @@ priv fn page(meta: Page, content: str) -> str {
       <meta name="viewport" content="width=device-width, initial-scale=1">
       <title>$safe_title</title>
       <meta name="author" content="Cody Rouse">
-      <meta name="description" content="Cody Rouse’s personal blog. $description">
+      <meta name="description" content="$description">
       <link rel="canonical" href="$origin$path">
       <meta property="og:site_name" content="Cody Rouse">
       <meta property="og:type" content="$kind">
@@ -49,7 +49,7 @@ priv fn page(meta: Page, content: str) -> str {
           if (theme) document.documentElement.dataset.theme = theme
         } catch {}
       </script>
-      <link rel="stylesheet" href="/style.css?v=9">
+      <link rel="stylesheet" href="/style.css?v=10">
     </head>
     <body>
       <div class="ambient" aria-hidden="true"></div>
@@ -111,14 +111,14 @@ priv fn home(origin: str, links: str) -> str {
     } else {
         "<ul>$links</ul>"
     }
+    let intro = html.escape_text(TAGLINE).replace("youtube", "<a href=\"https://www.youtube.com/@justaguynamedcody/\">youtube</a>")
     let content = """
         <main class="home">
           <div class="intro">
             <div class="portrait"><img src="/profile.jpg" alt="Cody Rouse" width="512" height="512"></div>
             <div>
               <h1>Cody Rouse</h1>
-              <p class="tagline">$TAGLINE</p>
-              <p class="channel">also check out my <a href="https://www.youtube.com/@justaguynamedcody/"><svg viewBox="0 0 24 18" aria-hidden="true"><rect x="0" y="1" width="24" height="16" rx="4" fill="#e43a35"/><path d="M10 5.5v7l6-3.5Z" fill="white"/></svg>youtube channel</a>.</p>
+              <p class="tagline">$intro</p>
             </div>
           </div>
           <section>
