@@ -67,6 +67,12 @@ JPEG, PNG and WebP uploads up to 20 MiB become WebP images fitting within
 1920 × 1920 pixels. MP4, WebM, MP3 and Ogg uploads up to 100 MiB retain
 their original bytes. Media lives in `assets/posts/<slug>/`.
 
+For API uploads before creating a post, send the raw file to
+`POST /api/media/upload?name=photo.png` with `X-Studio-Slug: a-first-post`,
+the matching `Content-Type` and the local Studio URL as `Origin`. Use
+`media.url` from the response in the post. For saved posts, use
+`POST /api/media/<slug>?name=photo.png` without the slug header.
+
 For a lightweight YouTube embed, paste a watch or youtu.be URL on a line
 by itself. You can also use these Markdown extensions. Replace example
 paths and the video ID with your own.

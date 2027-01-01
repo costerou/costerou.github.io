@@ -112,6 +112,16 @@ priv fn route(req: http.Request, a: Vec<str>) -> http.Response needs { std.sys.F
             if !valid_slug(slug) { fail invalid("slug","Invalid media slug.") }
             return http.Response.json(200, Library { media: library(slug)? })
         }
+        // Without the header, "upload" remains a normal saved post slug.
+        if n == 3 && m is .Post && slug == "upload" {
+            if req.header("x-studio-slug") is .Some(target) {
+                if !valid_slug(target) { fail invalid("slug","Invalid media slug.") }
+                for post in all_posts(today)? {
+                    if post.slug == target { fail conflict("Use the saved post's media route.") }
+                }
+                return upload(req, target)?
+            }
+        }
         let _ = editable(slug, today)?
         if n == 3 && m is .Post { return upload(req, slug)? }
         if n == 4 && m is .Delete { return remove_media(slug, a[3], today)? }

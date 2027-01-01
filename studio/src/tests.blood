@@ -81,6 +81,10 @@ test "media references, wrong methods, traversal and symlinks" {
         assert http.call(.Get,"/api/posts/a%2Fb",headers).status == 403
         assert http.call(.Get,"/assets/posts/foo/%2e%2e",headers).status >= 400
         assert http.call(.Post,"/api/media/foo?name=..%2Fx.webp",headers,"bad").status == 422
+        let route = "/api/media/upload?name=test.png"
+        assert http.call(.Post,route,"$headers\r\nX-Studio-Slug: ../bad","bad").status == 422
+        assert http.call(.Post,route,"$headers\r\nX-Studio-Slug: foo","bad").status == 409
+        assert http.call(.Post,route,"$headers\r\nX-Studio-Slug: new-post","bad").status == 415
         assert http.call(.Delete,"/api/posts/foo",headers).status == 200
         assert std.sys.Fs.exists("assets/posts/foo/img.webp")?
         std.sys.Fs.symlink("foo","assets/posts/link")?
