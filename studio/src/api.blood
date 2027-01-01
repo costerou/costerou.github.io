@@ -1,0 +1,133 @@
+namespace studio
+
+@derive(std.Json)
+priv struct Preview { html: str, reading_minutes: u64 }
+@derive(std.Json)
+priv struct Build { ok: bool, log: str }
+@derive(std.Json)
+priv struct Publish { slug: str, message: Option<str> }
+
+priv fn run(program: str, args: Vec<str>, cwd: str = ".") -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.cwd = cwd.clone()
+    cmd.timeout_ns = 120000000000
+    let output: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    let .Some(out) = output else { return .None }
+    .Some(out.stdout.trim())
+}
+
+priv fn scratch() -> str needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    guard(".studio")?
+    std.sys.Fs.make_dir_all(".studio")?
+    let (pid, nonce) = std.sys.Fs.temp_seed("job")
+    let dir = ".studio/job-$pid-$nonce"
+    std.sys.Fs.create_dir_mode(dir, 448)?
+    dir
+}
+
+priv fn cleanup(dir: str) needs { std.sys.Fs } {
+    let _: Option<()> = try std.sys.Fs.remove_tree(dir)
+}
+
+priv fn build_error() -> Fault { fault(500, "build_failed", "Generator failed. Check the post metadata and run the build locally for details.") }
+
+priv fn preview(p: Input, today: str) -> http.Response needs { std.sys.Fs, std.sys.Process } fails { Fault, std.sys.IoError, std.Malformed } {
+    validate(p)?
+    let dir = scratch()?
+    defer { cleanup(dir) }
+    let file = "$dir/${p.slug}.md"
+    std.sys.write_text(file, source(p, today))?
+    if run("./blog", ["--preview", file, "$dir/out.html"]).is_none() { fail build_error() }
+    let html = std.sys.Fs.read_text("$dir/out.html")?
+    http.Response.json(200, Preview { html, reading_minutes: minutes(p.body) })
+}
+
+priv fn static_file(parts: Vec<str>) -> http.Response needs { std.sys.Fs } fails { Fault, std.sys.IoError } {
+    let path = std.text.join(parts, "/")
+    let file = if path.is_empty() { "studio/web/index.html" }
+        else if path == "style.css" { "src/style.css" }
+        else if ["profile.jpg","favicon.svg","newsreader.woff2","dm-sans.woff2"].to_vec().contains(path) { "assets/$path" }
+        else if path.starts_with("assets/") { path.clone() }
+        else if path.starts_with("preview-site/") { "site/${path.strip_prefix("preview-site/") ?? ""}" }
+        else { "studio/web/$path" }
+    guard(file)?
+    let typ = mime(file)
+    if typ.is_empty() || !std.sys.Fs.exists(file)? || std.sys.Fs.stat(file)?.kind != .File { fail missing() }
+    if file.starts_with("assets/posts/") && !media_type(typ) { fail forbidden() }
+    http.Response.bytes(200, std.sys.Fs.read(file)?).with_header("Content-Type", typ)
+}
+
+priv fn bad() -> Fault { fault(400, "bad_request", "Invalid JSON request.") }
+priv fn decode<T: std.Json>(req: http.Request) -> T fails { Fault, std.Malformed } {
+    let typ = req.header("content-type") ?? ""
+    if !typ.split(";")[0].trim().eq_ignore_ascii_case("application/json") { fail fault(415, "unsupported_media", "Expected application/json.") }
+    let body = std.bytes.to_str(req.body_bytes())?
+    std.json.decode<T>(body) catch { _ => fail bad() }
+}
+
+priv fn input(req: http.Request) -> Input fails { Fault, std.Malformed } {
+    let p = decode<Input>(req)?
+    // Option fields default to None on decode. The wire contract requires
+    // an explicit null so a partial PUT cannot silently clear a schedule.
+    if p.publish_at.is_none() {
+        let obj = decode<std.json.Value>(req)?
+        let value: Option<std.json.Value> = try obj.get("publish_at")
+        if value.is_none() { fail bad() }
+    }
+    p
+}
+
+priv fn route(req: http.Request, a: Vec<str>) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Fault, std.sys.IoError, std.Malformed } {
+    let m = req.method()
+    let get = m is .Get || m is .Head
+    let n = a.len()
+    let wrong = fault(405, "method_not_allowed", "Method not allowed.")
+    if n == 0 || a[0] != "api" {
+        if !get { fail wrong }
+        return static_file(a)?
+    }
+    if n < 2 { fail missing() }
+    let key = a[1]
+    let today = now()
+    if key == "posts" && n == 2 {
+        if get { return http.Response.json(200, Posts { posts: all_posts(today)? }) }
+        if m is .Post { return save(input(req)?, "", today)? }
+        fail wrong
+    }
+    if key == "posts" && n == 3 {
+        let slug = a[2]
+        if get { return http.Response.json(200, Saved { post: lookup(slug, today)? }) }
+        if m is .Put { return save(input(req)?, slug, today)? }
+        if m is .Delete {
+            let _ = editable(slug, today)?
+            std.sys.Fs.remove("posts/$slug.md")?
+            return http.Response.json(200, Deleted { deleted: true, slug: slug.clone() })
+        }
+        fail wrong
+    }
+    if key == "media" && (n == 3 || n == 4) {
+        let slug = a[2]
+        if n == 3 && get {
+            if !valid_slug(slug) { fail invalid("slug","Invalid media slug.") }
+            return http.Response.json(200, Library { media: library(slug)? })
+        }
+        let _ = editable(slug, today)?
+        if n == 3 && m is .Post { return upload(req, slug)? }
+        if n == 4 && m is .Delete { return remove_media(slug, a[3], today)? }
+        fail wrong
+    }
+    if (n == 2 && key == "status") || (n == 3 && key == "site" && a[2] == "status") {
+        if !get { fail wrong }
+        return http.Response.json(200, status()?)
+    }
+    if n == 2 && ["publish","build","preview"].to_vec().contains(key) {
+        if !(m is .Post) { fail wrong }
+        if key == "preview" { return preview(input(req)?, today)? }
+        if key == "publish" { return publish(decode<Publish>(req)?, today)? }
+        let _ = decode<Map<str,str>>(req)?
+        if run("./blog", []).is_none() { fail build_error() }
+        return http.Response.json(200, Build { ok: true, log: "Generated site/ successfully." })
+    }
+    fail missing()
+}

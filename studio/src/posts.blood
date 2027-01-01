@@ -1,0 +1,282 @@
+namespace studio
+
+@derive(std.Json)
+priv struct Input {
+    title:str,
+    slug:str,
+    date:str,
+    status:str,
+    publish_at:Option<str>,
+    excerpt:str,
+    tags:Vec<str>,
+    cover:str,
+    cover_alt:str,
+    body:str,
+}
+@derive(std.Json)
+priv struct Post {
+    title:str,
+    slug:str,
+    date:str,
+    status:str,
+    publish_at:Option<str>,
+    excerpt:str,
+    tags:Vec<str>,
+    cover:str,
+    cover_alt:str,
+    body:str,
+    updated: Option<str>, state: str, reading_minutes: u64, url: str, legacy: bool,
+}
+@derive(std.Json)
+priv struct Posts { posts: Vec<Post> }
+@derive(std.Json)
+priv struct Saved { post: Post }
+@derive(std.Json)
+priv struct Deleted { deleted: bool, slug: str }
+
+priv fn now() -> str needs { std.sys.Clock } {
+    let ns = std.time.wall_ns()
+    std.time.format_rfc3339(std.time.Timestamp { ns: ns - ns % 1000000000 })
+}
+
+priv fn valid_slug(s: str) -> bool {
+    if s.is_empty() || s.len() > 80 || s.starts_with("-") || s.ends_with("-") || s.contains("--") { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if !(c == 45 || (c >= 97 && c <= 122) || (c >= 48 && c <= 57)) { return false }
+    }
+    true
+}
+
+priv fn minutes(body: str) -> u64 {
+    let words: u64 = 0
+    let space = true
+    for c in body.chars() {
+        let next = std.text.is_whitespace(c)
+        if space && !next { words += 1 }
+        space = next
+    }
+    if words == 0 { 1 } else { (words + 199) / 200 }
+}
+
+priv fn matches_format(s: str, pattern: str) -> bool {
+    if s.len() != pattern.len() { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if pattern.byte(i) == 35 {
+            if c < 48 || c > 57 { return false }
+        } else if c != pattern.byte(i) { return false }
+    }
+    true
+}
+
+priv fn valid_date(s: str) -> bool {
+    if !matches_format(s, "####-##-##") { return false }
+    let year = std.num.parse_u64(s[0..4]) ?? 0
+    let month = std.num.parse_u64(s[5..7]) ?? 0
+    let day = std.num.parse_u64(s[8..10]) ?? 0
+    if year == 0 || month == 0 || month > 12 || day == 0 { return false }
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+    let days: Vec<u64> = [31, if leap { 29 } else { 28 },31,30,31,30,31,31,30,31,30,31]
+    day <= days[month - 1]
+}
+
+priv fn timestamp(s: str) -> bool {
+    matches_format(s, "####-##-##T##:##:##Z") && valid_date(s[0..10]) &&
+        s[11..13] < "24" && s[14..16] < "60" && s[17..19] < "60"
+}
+
+priv fn validate(p: Input) fails { Fault } {
+    if p.title.trim().is_empty() { fail invalid("title", "Enter a title.") }
+    if !valid_slug(p.slug) { fail invalid("slug", "Use lowercase letters, numbers and single hyphens, up to 80 characters.") }
+    if !valid_date(p.date) { fail invalid("date", "Enter a valid YYYY-MM-DD date.") }
+    if p.status != "draft" && p.status != "published" { fail invalid("status", "Choose draft or published.") }
+    if p.publish_at is .Some(at) {
+        if !timestamp(at) { fail invalid("publish_at", "Use UTC YYYY-MM-DDTHH:mm:ssZ.") }
+    }
+    let seen: Vec<str> = []
+    for tag in p.tags {
+        if !valid_slug(tag) || seen.contains(tag) { fail invalid("tags", "Tags must be unique lowercase slugs.") }
+        seen.push(tag.clone())
+    }
+    if !p.cover.is_empty() {
+        let file = p.cover.strip_prefix("/assets/posts/${p.slug}/") ?? ""
+        if !media_name(file) || !mime(file).starts_with("image/") { fail invalid("cover", "Choose an image from this post.") }
+        if p.cover_alt.trim().is_empty() { fail invalid("cover_alt", "Describe the cover image.") }
+    }
+}
+
+priv fn post(p: Input, updated: Option<str>, today: str, legacy: bool) -> Post {
+    let at = p.publish_at ?? "${p.date}T00:00:00Z"
+    let state = if p.status == "draft" { "draft" } else if at > today { "scheduled" } else { "published" }
+    Post {
+        title: p.title.clone(),
+        slug: p.slug.clone(),
+        date: p.date.clone(),
+        status: p.status.clone(),
+        publish_at: p.publish_at.clone(),
+        excerpt: p.excerpt.clone(),
+        tags: p.tags.clone(),
+        cover: p.cover.clone(),
+        cover_alt: p.cover_alt.clone(),
+        body: p.body.clone(),
+        updated: updated.clone(), state, reading_minutes: minutes(p.body),
+        url: "/posts/${std.enc.percent_encode(p.slug, .Component)}.html", legacy,
+    }
+}
+
+priv fn source(p: Input, updated: str) -> str {
+    let text = "---\n"
+    text.push("title: ${std.json.encode(p.title)}\n")
+    text.push("slug: ${std.json.encode(p.slug)}\n")
+    text.push("date: ${std.json.encode(p.date)}\n")
+    text.push("updated: ${std.json.encode(updated)}\n")
+    text.push("status: ${std.json.encode(p.status)}\n")
+    text.push("publish_at: ${std.json.encode(p.publish_at)}\n")
+    text.push("excerpt: ${std.json.encode(p.excerpt)}\n")
+    text.push("tags: ${std.json.encode(p.tags)}\n")
+    text.push("cover: ${std.json.encode(p.cover)}\n")
+    text.push("cover_alt: ${std.json.encode(p.cover_alt)}\n")
+    text.push("---\n")
+    text.push(p.body.replace("\r\n", "\n").replace("\r", "\n"))
+    text
+}
+
+priv fn scalar(doc: yaml.Doc, root: yaml.NodeId, key: str) -> Option<str> fails { Fault } {
+    let .Some(id) = doc.get(root, key) else { return .None }
+    if doc.is_null(id) {
+        if key == "updated" || key == "publish_at" { return .None }
+        fail invalid(key, "Expected text.")
+    }
+    let .Some(value) = doc.as_str(id) else { fail invalid(key, "Expected text.") }
+    .Some(value)
+}
+
+priv fn parse_post(name: str, raw: str, today: str) -> Post fails { Fault } {
+    let normalized = raw.strip_prefix("﻿") ?? raw.clone()
+    let text = normalized.replace("\r\n", "\n")
+    let slug = name.strip_suffix(".md") ?? name.clone()
+    let trimmed = text.trim()
+    let line_end = trimmed.find("\n") ?? trimmed.len()
+    let first = trimmed[0..line_end].trim()
+    if first.starts_with("--- ") || first.starts_with("---\t") { fail invalid("post","Invalid opening delimiter.") }
+    if first != "---" {
+        let end = line_end
+        let prefix = if name.len() >= 10 && name.is_char_boundary(10) { name[0..10].clone() } else { "" }
+        let date = if valid_date(prefix) { prefix.clone() } else { "1970-01-01" }
+        return post(Input { title: first.strip_prefix("# ") ?? first.clone(), slug, date, status: "published",
+            publish_at: .None, excerpt: "", tags: [], cover: "", cover_alt: "", body: trimmed[end..trimmed.len()].trim() }, .None, today, true)
+    }
+    let end = "$text\n".find_from("\n---\n", 3) ?? 0
+    if end < 4 || !text.starts_with("---\n") || !name.ends_with(".md") { fail invalid("post", "Invalid frontmatter delimiters.") }
+    let doc = yaml.Doc.parse(std.bytes.of_str(text[4..end]), yaml.Options { allow_duplicate_keys: false }) catch {
+        _ => fail invalid("post", "Invalid or duplicate YAML fields."),
+    }
+    let .Some(root) = doc.root_id() else { fail invalid("post", "Missing metadata.") }
+    if doc.doc_count() != 1 || doc.kind(root) != .Map { fail invalid("post", "Expected one metadata mapping.") }
+    let known: Vec<str> = ["title","slug","date","status","updated","publish_at","excerpt","tags","cover","cover_alt"]
+    let count: u64 = 0
+    for key in known {
+        if doc.get(root,key).is_some() { count += 1 }
+    }
+    if doc.pair_count(root) != count { fail invalid("post","Unknown or duplicate metadata field.") }
+    let tags: Vec<str> = []
+    if doc.get(root, "tags") is .Some(seq) {
+        if doc.kind(seq) != .Seq { fail invalid("tags", "Expected a list.") }
+        for i in 0..doc.child_count(seq) {
+            let .Some(id) = doc.at(seq, i) else { fail invalid("tags", "Invalid tag.") }
+            tags.push(doc.as_str(id) ?? "")
+        }
+    }
+    let updated = scalar(doc, root, "updated")?
+    if updated is .Some(t) { if !timestamp(t) { fail invalid("updated", "Invalid timestamp.") } }
+    let p = Input {
+        title: scalar(doc, root, "title")? ?? "",
+        slug: scalar(doc, root, "slug")? ?? "",
+        date: scalar(doc, root, "date")? ?? "",
+        status: scalar(doc, root, "status")? ?? "draft",
+        publish_at: scalar(doc, root, "publish_at")?,
+        excerpt: scalar(doc, root, "excerpt")? ?? "",
+        tags: tags,
+        cover: scalar(doc, root, "cover")? ?? "",
+        cover_alt: scalar(doc, root, "cover_alt")? ?? "",
+        body: if end + 5 >= text.len() { "" } else { text[end + 5..text.len()].clone() },
+    }
+    validate(p)?
+    if p.slug != slug { fail invalid("slug", "The slug must match the filename.") }
+    post(p, updated, today, false)
+}
+
+
+priv fn filename(p: Post) -> str {
+    if p.legacy && p.slug.ends_with(".txt") { p.slug.clone() } else { "${p.slug}.md" }
+}
+
+priv fn all_posts(today: str) -> Vec<Post> needs { std.sys.Fs } fails { Fault, std.sys.IoError, std.Malformed } {
+    guard("posts")?
+    let result: Vec<Post> = []
+    let seen = Set.new<str>()
+    for entry in std.sys.Fs.list("posts")? {
+        let name = entry.name
+        if name.starts_with(".") || !(name.ends_with(".md") || name.ends_with(".txt")) { continue }
+        if !safe(name) || entry.kind != .File { fail forbidden() }
+        let raw = std.sys.Fs.read_text("posts/$name")?
+        if raw.trim().is_empty() { continue }
+        let p = parse_post(name, raw, today)?
+        if !seen.insert(p.slug.clone()) { fail conflict("Duplicate post URL.") }
+        result.push(p)
+    }
+    result.sort_by { a, b =>
+        let left = a.publish_at ?? "${a.date}T00:00:00Z"
+        let right = b.publish_at ?? "${b.date}T00:00:00Z"
+        if left == right { filename(b).cmp(filename(a)) } else { right.cmp(left) }
+    }
+    result
+}
+
+priv fn lookup(slug: str, today: str) -> Post needs { std.sys.Fs } fails { Fault, std.sys.IoError, std.Malformed } {
+    for p in all_posts(today)? {
+        if p.slug == slug { return p.clone() }
+    }
+    fail missing()
+}
+
+priv fn editable(slug: str, today: str) -> Post needs { std.sys.Fs } fails { Fault, std.sys.IoError, std.Malformed } {
+    let p = lookup(slug, today)?
+    if p.legacy { fail conflict("Legacy posts are read-only.") }
+    p
+}
+
+priv fn save(p: Input, old: str, today: str) -> http.Response needs { std.sys.Fs } fails { Fault, std.sys.IoError, std.Malformed } {
+    validate(p)?
+    let path = "posts/${p.slug}.md"
+    guard(path)?
+    if old.is_empty() {
+        if std.sys.Fs.exists(path)? { fail conflict("That post already exists.") }
+        for other in all_posts(today)? { if other.slug == p.slug { fail conflict("Duplicate URL.") } }
+    } else {
+        let _ = editable(old, today)?
+        if old != p.slug { fail conflict("Saved slugs cannot change.") }
+    }
+    if !p.cover.is_empty() {
+        let file = p.cover.strip_prefix("/") ?? ""
+        guard(file)?
+        if !std.sys.Fs.exists(file)? || std.sys.Fs.stat(file)?.kind != .File { fail invalid("cover", "Upload the cover first.") }
+    }
+    let text = source(p, today)
+    let saved = parse_post("${p.slug}.md", text, today)?
+    std.sys.write_text(path, text)?
+    http.Response.json(if old.is_empty() { 201 } else { 200 }, Saved { post: saved })
+}
+
+test "frontmatter round trip and scheduling" {
+    let p = Input { title: "Hello: \"world\" 🌎", slug: "hello", date: "2028-02-29", status: "published",
+        publish_at: .Some("2029-01-01T10:20:00Z"), excerpt: "a\nb", tags: ["hello","travel"],
+        cover: "", cover_alt: "", body: "\n# content\n" }
+    let today = "2027-01-01T00:00:00Z"
+    let saved = parse_post("hello.md", source(p, today), today)?
+    assert saved.title == p.title && saved.tags == p.tags && saved.excerpt == p.excerpt
+    assert saved.body == p.body && saved.state == "scheduled" && saved.updated == .Some(today.clone())
+    let simple = parse_post("hello.md", "---\ntitle: Hello\nslug: hello\ndate: 2027-01-01\n---\ntext", today)?
+    assert simple.state == "draft" && simple.body == "text"
+}

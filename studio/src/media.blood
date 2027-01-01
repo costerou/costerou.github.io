@@ -1,0 +1,154 @@
+namespace studio
+
+@derive(std.Json)
+priv struct Media {
+    name: str, url: str, kind: str, mime: str, bytes: u64, width: Option<u64>, height: Option<u64>,
+}
+@derive(std.Json)
+priv struct Library { media: Vec<Media> }
+@derive(std.Json)
+priv struct Uploaded { media: Media }
+@derive(std.Json)
+priv struct Removed { deleted: bool, name: str }
+
+priv fn mime(name: str) -> str {
+    let parts = name.split(".")
+    match parts[parts.len() - 1].lower() {
+        "jpg" | "jpeg" => "image/jpeg",
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "mp3" => "audio/mpeg",
+        "ogg" => "audio/ogg",
+        "html" => "text/html; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "mjs" | "js" => "text/javascript; charset=utf-8",
+        "json" => "application/json",
+        "svg" => "image/svg+xml",
+        "woff2" => "font/woff2",
+        "txt" => "text/plain; charset=utf-8",
+        "ico" => "image/x-icon",
+        _ => "",
+    }
+}
+
+priv fn media_type(typ: str) -> bool {
+    ["image/jpeg","image/png","image/webp","video/mp4","video/webm","audio/mpeg","audio/ogg"].to_vec().contains(typ)
+}
+
+priv fn media_name(s: str) -> bool {
+    if !safe(s) || s.contains("..") || !s.contains(".") || !media_type(mime(s)) { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if !(c == 45 || c == 46 || c == 95 || (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57)) { return false }
+    }
+    true
+}
+
+priv fn signature(data: [u8], typ: str) -> bool {
+    if data.len() < 12 { return false }
+    match typ {
+        "image/jpeg" => std.bytes.starts_with(data, b"\xff\xd8\xff"),
+        "image/png" => std.bytes.starts_with(data, b"\x89PNG\r\n\x1a\n"),
+        "image/webp" => std.bytes.starts_with(data,b"RIFF") && std.bytes.eq(data[8..12], b"WEBP"),
+        "video/mp4" => std.bytes.eq(data[4..8], b"ftyp"),
+        "video/webm" => std.bytes.starts_with(data,b"\x1a\x45\xdf\xa3"),
+        "audio/mpeg" => std.bytes.starts_with(data,b"ID3") || (data[0] == 255 && data[1] >= 224),
+        "audio/ogg" => std.bytes.starts_with(data,b"OggS"),
+        _ => false,
+    }
+}
+
+priv fn unsupported() -> Fault { fault(415,"unsupported_media","Upload valid JPEG, PNG, WebP, MP4, WebM, MP3 or Ogg data with its matching MIME type.") }
+
+priv fn inspect(file: str, slug: str, name: str) -> Media needs { std.sys.Fs, std.sys.Process } fails { Fault, std.sys.IoError } {
+    let typ = mime(name)
+    let kind = typ.split("/")[0].clone()
+    let size = std.sys.Fs.stat(file)?.len
+    let limit: u64 = if kind == "image" { 20971520 } else { 104857600 }
+    if size > limit { fail fault(413,"too_large","Images are limited to 20 MiB, audio and video to 100 MiB.") }
+    let header = std.bytes.Bytes.new()
+    let fd = std.sys.Fs.open(file, .ReadNonBlockNoFollow)?
+    defer { let _: Option<()> = try std.sys.Fs.close(move fd) }
+    let _ = std.sys.Fs.read_at(fd, 0, 12, mut header)?
+    if !signature(header.view_of(), typ) { fail unsupported() }
+    let mut_width: Option<u64> = .None
+    let mut_height: Option<u64> = .None
+    let stream = if kind == "audio" { "a:0" } else { "v:0" }
+    let probe = run("ffprobe", ["-v","error","-protocol_whitelist","file","-select_streams",stream,"-show_entries","stream=codec_type,width,height","-of","csv=p=0",file.clone()])
+    if probe is .Some(info) {
+        let values = info.split(",")
+        if kind == "audio" {
+            if info != "audio" { fail unsupported() }
+        } else {
+            if values.len() < 3 || values[0] != "video" { fail unsupported() }
+            mut_width = try std.num.parse_u64(values[1])
+            mut_height = try std.num.parse_u64(values[2].trim())
+            if (mut_width ?? 0) == 0 || (mut_height ?? 0) == 0 { fail unsupported() }
+        }
+    } else if run("ffprobe", ["-version"]).is_some() { fail unsupported() }
+    Media { name: name.clone(), url: "/assets/posts/$slug/$name", kind, mime: typ, bytes: size, width: mut_width, height: mut_height }
+}
+
+priv fn library(slug: str) -> Vec<Media> needs { std.sys.Fs, std.sys.Process } fails { Fault, std.sys.IoError } {
+    let dir = "assets/posts/$slug"
+    guard(dir)?
+    let result: Vec<Media> = []
+    if !std.sys.Fs.exists(dir)? { return result }
+    for item in std.sys.Fs.list(dir)? {
+        if item.kind != .File || !media_name(item.name) { fail forbidden() }
+        result.push(inspect("$dir/${item.name}", slug, item.name)?)
+    }
+    result.sort_by { a,b => a.name.cmp(b.name) }
+    result
+}
+
+priv fn upload(req: http.Request, slug: str) -> http.Response needs { std.sys.Fs, std.sys.Process } fails { Fault, std.sys.IoError, std.Malformed } {
+    let query = std.bytes.to_str(req.query())?
+    let raw = query.strip_prefix("name=") ?? ""
+    let name = std.text.from_utf8(std.enc.percent_decode_bytes(std.bytes.of_str(raw))?)?
+    if !safe(name) || name.contains("..") || !name.contains(".") { fail invalid("name","Unsafe filename.") }
+    let typ = mime(name)
+    let bytes = req.body_bytes()
+    if !media_type(typ) || (req.header("content-type") ?? "") != typ { fail unsupported() }
+    let image = typ.starts_with("image/")
+    if bytes.len() > 104857600 || (image && bytes.len() > 20971520) { fail fault(413,"too_large","Images are limited to 20 MiB, audio and video to 100 MiB.") }
+    if !signature(bytes,typ) { fail unsupported() }
+    let temp = scratch()?
+    defer { cleanup(temp) }
+    let ext = name.split(".")
+    let suffix = ext[ext.len() - 1].lower()
+    let input = "$temp/input.$suffix"
+    std.sys.Fs.write(input,bytes.to_vec())?
+    let (_, id) = std.sys.Fs.temp_seed("media")
+    let convert = image && run("magick", ["-version"]).is_some()
+    let final_ext = if convert { "webp" } else { suffix.clone() }
+    let output = if convert { "$temp/out.webp" } else { input.clone() }
+    if convert {
+        if run("magick", ["-limit","thread","2","-limit","memory","256MiB","-limit","map","512MiB","-limit","disk","512MiB",
+            "-limit","time","30","${input}[0]","-auto-orient","-resize","1920x1920>","-strip","-quality","82",output.clone()]).is_none() { fail unsupported() }
+    }
+    let target = "media-$id.$final_ext"
+    let info = inspect(output,slug,target)?
+    let dir = "assets/posts/$slug"
+    guard(dir)?
+    std.sys.Fs.make_dir_all(dir)?
+    let _ = std.sys.Fs.copy_file_with(output,"$dir/$target",std.sys.CopyOptions { overwrite: .FailIfExists })?
+    let response = http.Response.json(201,Uploaded { media: info })
+    if image && !convert { return response.with_header("X-Studio-Warning","ImageMagick unavailable. Original image retained.") }
+    if !image && bytes.len() > 10485760 { return response.with_header("X-Studio-Warning","Large media exceeds 10 MiB.") }
+    response
+}
+
+priv fn remove_media(slug: str, name: str, today: str) -> http.Response needs { std.sys.Fs } fails { Fault, std.sys.IoError, std.Malformed } {
+    if !media_name(name) { fail forbidden() }
+    let path = "assets/posts/$slug/$name"
+    guard(path)?
+    if !std.sys.Fs.exists(path)? || std.sys.Fs.stat(path)?.kind != .File { fail missing() }
+    for p in all_posts(today)? {
+        if p.cover == "/$path" || p.body.contains(path) { fail conflict("Remove post references before deleting this file.") }
+    }
+    std.sys.Fs.remove(path)?
+    http.Response.json(200,Removed { deleted: true, name: name.clone() })
+}
