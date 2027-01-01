@@ -166,6 +166,7 @@ h1, h2 { font-family: var(--serif); font-weight: 500; letter-spacing: -.045em; l
   text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
   text-decoration-thickness: 1px;
 }
+.tagline a svg { width: 1em; height: 1em; vertical-align: -.15em; margin-inline-end: .25em; }
 .tagline a:hover { text-decoration-color: currentColor; }
 section { margin-top: clamp(54px, 9svh, 96px); }
 section h2 { font-size: 2rem; gap: 20px; }

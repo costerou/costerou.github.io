@@ -5,6 +5,10 @@ priv const YOUTUBE: str = "https://www.youtube.com/@justaguynamedcody/"
 priv const INSTAGRAM: str = "https://www.instagram.com/codysrouse/"
 priv const TAGLINE: str = "i make videos about changing my life for the better to help people who also feel like their life has been in a rut, it only takes one small step at a time, follow my journey on my youtube and other social medias, and obviously this blog as well if you're interested."
 
+priv const YOUTUBE_ICON: str = """
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M12 4C2 4 1 4 1 12s1 8 11 8 11 0 11-8-1-8-11-8ZM10 8.5v7l6-3.5Z"/></svg>
+    """
+
 priv struct Page {
     title: str,
     path: str,
@@ -56,7 +60,7 @@ priv fn page(meta: Page, content: str) -> str {
           if (theme) document.documentElement.dataset.theme = theme
         } catch {}
       </script>
-      <link rel="stylesheet" href="/style.css?v=11">
+      <link rel="stylesheet" href="/style.css?v=12">
     </head>
     <body>
       <div class="ambient" aria-hidden="true"></div>
@@ -68,9 +72,7 @@ priv fn page(meta: Page, content: str) -> str {
         </a>
         <nav aria-label="Links and appearance">
           <a href="$YOUTUBE" aria-label="Cody on YouTube" title="YouTube">
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-              <path fill-rule="evenodd" d="M12 4C2 4 1 4 1 12s1 8 11 8 11 0 11-8-1-8-11-8ZM10 8.5v7l6-3.5Z"/>
-            </svg>
+            $YOUTUBE_ICON
             <span>YouTube</span>
           </a>
           <a href="$INSTAGRAM" aria-label="Cody on Instagram" title="Instagram">
@@ -128,7 +130,7 @@ priv fn home(origin: str, links: str) -> str {
     } else {
         "<ul>$links</ul>"
     }
-    let intro = html.escape_text(TAGLINE).replace("youtube", "<a href=\"$YOUTUBE\">youtube</a>")
+    let intro = html.escape_text(TAGLINE).replace("youtube", "<a href=\"$YOUTUBE\">${YOUTUBE_ICON}youtube</a>")
     let content = """
         <main class="home">
           <div class="intro">
