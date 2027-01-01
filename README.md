@@ -1,6 +1,6 @@
 # Cody Rouse · Blog Studio
 
-Write and preview posts locally for [costerou.github.io](https://costerou.github.io/).
+Write and preview posts locally for [costerou.com](https://costerou.com/).
 Blood 0.0.30 builds the public site. GitHub Pages deploys only the generated
 `site/` directory. The editor and server stay on your computer.
 

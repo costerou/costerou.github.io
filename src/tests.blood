@@ -138,8 +138,15 @@ test "scheduled publication updates home, feeds, sitemap, tags and media togethe
         let due = published("2027-01-01T00:00:01Z")?
         assert due.len() == 1 && due[0].slug == "tea"
         assert neighbors(due, 0).is_empty() && post_link(due[0]).contains("Jan 1, 2027")
-        let origin = "https://example.org"
+        std.sys.write_text("CNAME", "example.org\n")?
+        let origin = site_origin()?
+        assert origin == "https://example.org"
         generate(origin, due)?
+        assert std.sys.Fs.read_text("site/CNAME")? == "example.org\n"
+        let page = std.sys.Fs.read_text("site/posts/tea.html")?
+        assert page.contains("rel=\"canonical\" href=\"$origin/posts/tea.html\"")
+        assert page.contains("property=\"og:url\" content=\"$origin/posts/tea.html\"")
+        assert page.contains("property=\"og:image\" content=\"$origin/profile.jpg\"")
         assert !std.sys.Fs.read_text("site/index.html")?.contains("First posts coming soon")
         assert std.sys.Fs.read_text("site/tags/food.html")?.contains("/posts/tea.html")
         assert std.sys.Fs.read_text("site/tags/index.html")?.contains("/tags/food.html")
