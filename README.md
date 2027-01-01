@@ -43,4 +43,4 @@ and stylesheet, and copies the public assets. Treat `site/` as disposable.
 GitHub Actions builds from a clean checkout and deploys only that directory.
 
 Newsreader and DM Sans are self-hosted under the SIL Open Font License.
-The licenses are in `assets/`. The landscape was generated with OpenAI's image tool.
+The licenses are in `assets/`.
