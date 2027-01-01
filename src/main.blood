@@ -43,12 +43,14 @@ priv fn page(meta: Page, content: str) -> str {
           if (theme) document.documentElement.dataset.theme = theme
         } catch {}
       </script>
-      <link rel="stylesheet" href="/style.css?v=3">
+      <link rel="stylesheet" href="/style.css?v=4">
     </head>
     <body>
       <header>
-        <a class="mark" href="/" aria-label="Cody Rouse home">
-          CR<span>.</span>
+        <a class="home-link" href="/" aria-label="Home">
+          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10l9-7.5 9 7.5v9a2 2 0 0 1-2 2h-4v-8H9v8H5a2 2 0 0 1-2-2Z"/>
+          </svg>
         </a>
         <nav aria-label="Links and appearance">
           <a href="https://github.com/costerou" aria-label="Cody on GitHub" title="GitHub">
