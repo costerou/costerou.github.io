@@ -36,6 +36,7 @@ priv fn syndicate(origin: str, posts: Vec<Post>, tags: Vec<str>) needs { std.sys
             <published>${p.instant}</published><updated>$updated</updated><summary>$summary</summary></entry>
             """)
     }
+    sitemap.push("<url><loc>$origin$CONTACT_PATH</loc><lastmod>$CONTACT_UPDATED</lastmod></url>")
     for path in ["/", "/tags/"] {
         sitemap.push("<url><loc>$origin$path</loc><lastmod>$index_date</lastmod></url>")
     }
@@ -100,6 +101,7 @@ priv fn generate(origin: str, posts: Vec<Post>) needs { std.sys.Fs } fails { std
     }
     copy_assets("assets", visible)?
     std.sys.write_text("site/index.html", home(origin, links))?
+    std.sys.write_text("site$CONTACT_PATH", contact(origin))?
     tags.sort()
     let index = ""
     for tag in tags {

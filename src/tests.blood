@@ -145,6 +145,11 @@ test "scheduled publication updates home, feeds, sitemap, tags and media togethe
         generate(origin, due)?
         assert std.sys.Fs.read_text("site/robots.txt")? == "User-agent: *\nAllow: /\nSitemap: $origin/sitemap.xml\n"
         let map = std.sys.Fs.read_text("site/sitemap.xml")?
+        assert map.contains("<loc>$origin/contact.html</loc><lastmod>$CONTACT_UPDATED</lastmod>")
+        for file in ["index.html", "posts/tea.html", "tags/index.html", "tags/food.html", "contact.html"] {
+            let header = std.sys.Fs.read_text("site/$file")?.split("</header>")[0].clone()
+            assert header.contains("href=\"/contact.html\" aria-label=\"Email Cody\"")
+        }
         for path in ["/", "/tags/", "/tags/food.html", "/posts/tea.html"] {
             assert map.contains("<loc>$origin$path</loc><lastmod>2027-01-01T00:00:01Z</lastmod>")
         }
@@ -251,4 +256,15 @@ test "search metadata is valid JSON and post text cannot close its script" {
         let _ = std.json.decode<std.json.Value>(data)?
         assert data.contains("Person") && data.contains(YOUTUBE) && data.contains(INSTAGRAM)
     }
+}
+
+test "contact page has a static mail link, social links and canonical metadata" {
+    let page = contact("https://example.org")
+    assert page.contains("rel=\"canonical\" href=\"https://example.org/contact.html\"")
+    assert !page.contains("codyrouse@costerou.com")
+    let main = page.split("<main")[1].split("</main>")[0].clone()
+    assert main.contains("href=\"mailto:codyrouse&#64;costerou&#46;com\">Send an email</a>")
+    assert main.contains("id=\"address\">$CONTACT_ADDRESS</p>")
+    assert main.contains(YOUTUBE) && main.contains(INSTAGRAM)
+    assert main.contains("id=\"copy-address\" hidden")
 }

@@ -65,7 +65,7 @@ priv fn page(meta: Page, content: str) -> str {
           if (theme) document.documentElement.dataset.theme = theme
         } catch {}
       </script>
-      <link rel="stylesheet" href="/style.css?v=13">
+      <link rel="stylesheet" href="/style.css?v=14">
     </head>
     <body>
       <div class="ambient" aria-hidden="true"></div>
@@ -88,6 +88,13 @@ priv fn page(meta: Page, content: str) -> str {
             </svg>
             <span>Instagram</span>
           </a>
+          <a href="$CONTACT_PATH" aria-label="Email Cody" title="Email">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="4.5" width="20" height="15" rx="3"/>
+              <path d="m3 6 9 7 9-7"/>
+            </svg>
+            <span>Email</span>
+          </a>
           <button hidden aria-label="Toggle dark mode" title="Toggle dark mode">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path class="moon" d="M21 13A9.5 9.5 0 0 1 11 3a9.2 9.2 0 1 0 10 10Z"/>
@@ -97,7 +104,7 @@ priv fn page(meta: Page, content: str) -> str {
         </nav>
       </header>
       <script>
-        const toggle = document.querySelector('button')
+        const toggle = document.querySelector('header button')
         const root = document.documentElement
         toggle.hidden = false
         toggle.onclick = () => {

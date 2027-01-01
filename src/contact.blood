@@ -1,0 +1,44 @@
+namespace blog
+
+priv const CONTACT_PATH: str = "/contact.html"
+priv const CONTACT_UPDATED: str = "2027-01-01T20:23:00Z"
+
+// The browser decodes these entities in both text and href without JavaScript.
+priv const CONTACT_ADDRESS: str = "codyrouse&#64;costerou&#46;com"
+
+priv fn contact(origin: str) -> str {
+    let meta = Page {
+        origin: origin.clone(), path: CONTACT_PATH, title: "Contact Cody Rouse", kind: "website",
+        description: "Email Cody Rouse about a post or video, or find him on YouTube and Instagram."
+    }
+    let content = """
+        <main class="contact">
+          <h1>Contact</h1>
+          <p class="tagline">want to say hi? send me an email.</p>
+          <p id="address">$CONTACT_ADDRESS</p>
+          <div class="contact-actions">
+            <a href="mailto:$CONTACT_ADDRESS">Send an email</a>
+            <button type="button" id="copy-address" hidden>Copy address</button>
+          </div>
+          <p role="status" id="copy-status"></p>
+          <p class="elsewhere">also on <a href="$YOUTUBE">YouTube</a> and <a href="$INSTAGRAM">Instagram</a>.</p>
+        </main>
+        <script>
+          const copy = document.getElementById('copy-address')
+          const address = document.getElementById('address')
+          const feedback = document.getElementById('copy-status')
+          if (navigator.clipboard?.writeText) {
+            copy.hidden = false
+            copy.onclick = async () => {
+              try {
+                await navigator.clipboard.writeText(address.textContent)
+                feedback.textContent = 'Address copied.'
+              } catch {
+                feedback.textContent = 'Select the address above to copy it manually.'
+              }
+            }
+          }
+        </script>
+        """
+    page(meta, content)
+}

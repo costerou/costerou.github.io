@@ -86,6 +86,13 @@ priv fn route(req: http.Request, a: Vec<str>) -> http.Response needs { std.sys.F
     let wrong = fault(405, "method_not_allowed", "Method not allowed.")
     if n == 0 || a[0] != "api" {
         if !get { fail wrong }
+        if n == 1 && a[0] == "contact.html" {
+            let dir = scratch()?
+            defer { cleanup(dir) }
+            let file = "$dir/contact.html"
+            if run("./blog", ["--contact", file.clone()]).is_none() { fail build_error() }
+            return http.Response.bytes(200, std.sys.Fs.read(file)?).with_header("Content-Type", "text/html; charset=utf-8")
+        }
         return static_file(a)?
     }
     if n < 2 { fail missing() }
