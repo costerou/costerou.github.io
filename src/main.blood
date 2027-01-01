@@ -35,7 +35,7 @@ priv fn page(meta: Page, content: str) -> str {
       <meta property="og:image:width" content="512">
       <meta property="og:image:height" content="512">
       <meta name="twitter:card" content="summary">
-      <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+      <link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml">
       <link rel="preload" as="font" type="font/woff2" href="/newsreader.woff2" crossorigin>
       <script>
         try {
@@ -43,7 +43,7 @@ priv fn page(meta: Page, content: str) -> str {
           if (theme) document.documentElement.dataset.theme = theme
         } catch {}
       </script>
-      <link rel="stylesheet" href="/style.css?v=4">
+      <link rel="stylesheet" href="/style.css?v=5">
     </head>
     <body>
       <header>
@@ -86,11 +86,17 @@ priv fn home(links: str) -> str {
     let posts = if links.is_empty() {
         """
         <div class="soon">
-          <svg viewBox="0 0 96 80" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="48" cy="39" r="34" fill="currentColor" opacity=".065" stroke="none"/>
-            <path d="M34 54c1-9 4-22 11-29 8-8 17-10 27-10-1 9-4 16-8 20l-8 2 5 2c-5 6-16 11-27 15Z" fill="currentColor" fill-opacity=".09"/>
-            <path d="M28 61q11-17 33-37M42 44l1-10m4 6 10-2"/>
-            <path class="stroke" d="M10 65c9-6 20-5 27-3s10 4 17 1c6-3 2-7-3-4s-1 9 12 6q12-3 22 0"/>
+          <svg viewBox="0 0 144 96" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <ellipse cx="72" cy="82" rx="55" ry="4" fill="currentColor" stroke="none" opacity=".08"/>
+            <path d="M72 78Q54 68 22 74L20 33Q52 26 72 39Q92 26 124 33L122 74Q90 68 72 78Z" fill="var(--binding)"/>
+            <path d="M72 75Q54 63 25 69L24 29Q49 24 72 37Q95 24 120 29L119 69Q90 63 72 75Z" fill="var(--paper)"/>
+            <path d="M72 74Q55 59 30 63L29 23Q57 21 72 35Q87 21 115 23L114 63Q89 59 72 74Z" fill="var(--page)"/>
+            <path d="M72 35v39"/>
+            <path opacity=".48" d="M38 34q14 0 25 7m-25 1q15 0 25 7m-25 1q8 0 14 2m29-11q11-7 25-7M81 49q11-7 25-7M81 57q9-6 18-6"/>
+            <path d="M98 24v20l5-5 5 3V23Z" fill="var(--binding)" stroke="none"/>
+            <g class="rays" stroke="var(--binding)">
+              <path d="M72 19V8m-10 13-5-8m25 8 5-8M9 48h4m118-7h5"/>
+            </g>
           </svg>
           <p>First posts coming soon</p>
         </div>
@@ -104,7 +110,8 @@ priv fn home(links: str) -> str {
             <div class="portrait"><img src="/profile.jpg" alt="Cody Rouse" width="512" height="512"></div>
             <div>
               <h1>Cody Rouse</h1>
-              <p class="tagline">$TAGLINE also check out my <a href="https://www.youtube.com/@justaguynamedcody/">youtube channel</a>.</p>
+              <p class="tagline">$TAGLINE</p>
+              <p class="channel">also check out my <a href="https://www.youtube.com/@justaguynamedcody/"><svg viewBox="0 0 24 18" aria-hidden="true"><rect x="0" y="1" width="24" height="16" rx="4" fill="#e43a35"/><path d="M10 5.5v7l6-3.5Z" fill="white"/></svg>youtube channel</a>.</p>
             </div>
           </div>
           <section>
