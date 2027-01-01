@@ -10,7 +10,9 @@
 }
 :root {
   color-scheme: light;
-  --paper: light-dark(#fcfbf9, #29292b);
+  --column: 46rem;
+  --paper: light-dark(#fcfbf9, #222224);
+  background: var(--paper);
   --ink: light-dark(#262527, #f6f5f2);
   --muted: light-dark(#605f62, #c5c5c9);
   --rule: light-dark(#e3e0dd, #474749);
@@ -25,9 +27,10 @@
 :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 body {
+  isolation: isolate;
   display: flex;
   flex-direction: column;
-  width: min(100% - 3rem, 46rem);
+  width: min(100% - 3rem, var(--column));
   margin: auto;
   min-height: 100vh;
   min-height: 100svh;
@@ -35,6 +38,47 @@ body {
   color: var(--ink);
   background: var(--paper);
 }
+.matrix {
+  display: none;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  z-index: -1;
+  pointer-events: none;
+  background: #ffffff16;
+  /* Leave the reading column and an extra 2rem on each side completely clear. */
+  --clear: calc(var(--column) / 2 + 2rem);
+  mask-image: radial-gradient(circle, black .75px, transparent 1.4px),
+              linear-gradient(90deg,
+                black calc(50% - var(--clear) - 12rem),
+                transparent calc(50% - var(--clear)),
+                transparent calc(50% + var(--clear)),
+                black calc(50% + var(--clear) + 12rem));
+  mask-size: 24px 24px, 100% 100%;
+  mask-composite: intersect;
+}
+@supports (mask-composite: intersect) {
+  @media (min-width: 54rem) {
+    [data-theme="dark"] .matrix { display: block; }
+  }
+  @media (min-width: 54rem) and (prefers-color-scheme: dark) {
+    :root:not([data-theme]) .matrix { display: block; }
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .matrix::before {
+    content: "";
+    position: absolute;
+    inset: -480px 0 0;
+    background:
+      radial-gradient(ellipse 22px 105px at 36px 130px, #ffffff33, transparent),
+      radial-gradient(ellipse 22px 80px at 132px 370px, #ffffff24, transparent),
+      radial-gradient(ellipse 22px 110px at 252px 215px, #ffffff2b, transparent);
+    background-size: 336px 480px;
+    animation: drift 26s linear infinite;
+  }
+}
+@keyframes drift { to { transform: translateY(480px); } }
 a { color: inherit; text-underline-offset: .2em; }
 a:hover { color: var(--accent); }
 header, nav, nav a, button, .intro, section h2 {
