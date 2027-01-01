@@ -197,7 +197,7 @@ footer {
 nav a:hover, section a:hover { text-decoration: underline; }
 section ul { list-style: none; padding: 0; }
 section li { border-bottom: 1px solid var(--rule); }
-section a { display: block; padding: 1.2rem 0; font: 500 1.6rem/1.3 var(--serif); text-decoration: none; }
+section li:not(.entry) > a { display: block; padding: 1.2rem 0; font: 500 1.6rem/1.3 var(--serif); text-decoration: none; }
 article { font-size: 1.15rem; line-height: 1.75; }
 article h1 { font-size: clamp(2.5rem, 6vw, 4rem); margin: .6em 0; }
 article h2 { font-size: 2rem; margin-top: 1.5em; }
@@ -240,3 +240,48 @@ article .callout > strong { text-transform: capitalize; }
 article .tip { border-color: #809055; }
 article .warn { border-color: #c56b42; }
 article .info { border-color: #618698; }
+
+.entry {
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 1.5rem 0;
+  position: relative;
+}
+.entry > div { flex: 1; min-width: 0; }
+.entry img { width: 25%; aspect-ratio: 4/3; object-fit: cover; border-radius: .6rem; }
+.entry h3 {
+  margin: .45rem 0 0;
+  font: 500 clamp(1.65rem, 4vw, 2rem)/1.15 var(--serif);
+  letter-spacing: -.035em;
+}
+.entry h3 a, .neighbors a { text-decoration: none; }
+.entry h3 a::after { content: ""; position: absolute; inset: 0; }
+.entry .details a { position: relative; z-index: 1; }
+.entry .details, .neighbors span { font-size: .9rem; color: var(--muted); line-height: 1.6; }
+.details time { font-weight: 600; color: var(--accent); white-space: nowrap; }
+.summary {
+  margin-top: .5rem;
+  color: var(--muted);
+  line-height: 1.6;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}
+.neighbors {
+  display: flex;
+  gap: 1.5rem;
+  margin-top: 3rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--rule);
+}
+.neighbors a { max-width: 48%; font: 500 1.35rem/1.3 var(--serif); }
+.neighbors span { display: block; font-family: "DM Sans", sans-serif; margin-bottom: .35rem; }
+.neighbors [rel="next"] { margin-left: auto; text-align: right; }
+@media (max-width: 600px) {
+  .entry, .neighbors { flex-direction: column; align-items: stretch; gap: 1rem; }
+  .entry img { width: 100%; aspect-ratio: 2/1; }
+  .neighbors a { max-width: 100%; }
+}

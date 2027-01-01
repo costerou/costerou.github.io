@@ -77,9 +77,10 @@ priv fn generate(origin: str, posts: Vec<Post>) needs { std.sys.Fs } fails { std
     let visible: Set<str> = Set.new()
     let tags: Vec<str> = []
     let links = ""
-    for p in posts {
+    for i in 0u64..posts.len() {
+        let p = posts[i].clone()
         let _ = visible.insert(p.slug.clone())
-        std.sys.write_text("site/posts/${p.slug}.html", post_page(origin, p))?
+        std.sys.write_text("site/posts/${p.slug}.html", post_page(origin, p, neighbors(posts, i)))?
         links.push(post_link(p))
         for tag in p.tags {
             if !tags.contains(tag) { tags.push(tag.clone()) }

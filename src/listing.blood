@@ -1,0 +1,83 @@
+namespace blog
+
+priv fn details(p: Post) -> str {
+    let result = ""
+    let iso = p.instant[0..10].clone()
+    let parsed: Option<std.time.Date> = try std.time.parse_date(iso)
+    if parsed is .Some(date) {
+        // Undated legacy filenames use the epoch only as a sort key.
+        if !p.legacy || p.name.starts_with(iso) {
+            result.push("<time datetime=\"$iso\">${std.time.month_short(date.month)} ${iso[8..10].strip_prefix("0") ?? iso[8..10].clone()}, ${iso[0..4]}</time> · ")
+        }
+    }
+    result.push("${minutes(p.body)} min read")
+    for tag in p.tags { result.push(" · <a href=\"/tags/$tag.html\">#$tag</a>") }
+    result
+}
+
+// Keep escaped paragraph text, dropping inline formatting and media.
+priv fn summary_html(p: Post) -> str {
+    if !p.excerpt.trim().is_empty() { return html.escape_text(p.excerpt.trim()) }
+    let summary = ""
+    if p.name.ends_with(".txt") {
+        summary = html.escape_text(p.body.trim().split("\n\n")[0])
+    } else {
+        let paragraphs = markdown(p.body).split("<p>")
+        for i in 1u64..paragraphs.len() {
+            let paragraph = paragraphs[i].split("</p>")[0].clone()
+            let parts = paragraph.split("<")
+            summary = parts[0].clone()
+            for j in 1u64..parts.len() {
+                let end = parts[j].find(">") ?? parts[j].len()
+                if end < parts[j].len() {
+                    summary.push(parts[j][end+1..parts[j].len()])
+                }
+            }
+            if !summary.trim().is_empty() { break }
+        }
+    }
+    let out = ""
+    let sentence = ""
+    for word in std.text.split_whitespace(summary) {
+        if out.len() + word.len() > 175 {
+            if sentence.len() >= 85 { return sentence }
+            return "$out…"
+        }
+        if !out.is_empty() { out.push(" ") }
+        out.push(word)
+        if word.ends_with(".") || word.ends_with("!") || word.ends_with("?") { sentence = out.clone() }
+    }
+    out
+}
+
+priv fn post_link(p: Post) -> str {
+    let thumb = if p.cover.is_empty() { "" } else {
+        "<img loading=\"lazy\" src=\"${html.escape_attr(p.cover)}\" alt=\"${html.escape_attr(p.cover_alt)}\">"
+    }
+    let summary = summary_html(p)
+    let excerpt = if summary.is_empty() { "" } else { "<p class=\"summary\">$summary</p>" }
+    """
+    <li class="entry">
+      $thumb
+      <div>
+        <p class="details">${details(p)}</p>
+        <h3><a href="${url(p)}">${html.escape_text(p.title)}</a></h3>
+        $excerpt
+      </div>
+    </li>
+    """
+}
+
+priv fn neighbors(posts: Vec<Post>, i: u64) -> str {
+    if posts.len() < 2 { return "" }
+    let links = ""
+    if i + 1 < posts.len() {
+        let older = posts[i+1].clone()
+        links.push("<a rel=\"prev\" href=\"${url(older)}\"><span>← Previous post</span>${html.escape_text(older.title)}</a>")
+    }
+    if i > 0 {
+        let newer = posts[i-1].clone()
+        links.push("<a rel=\"next\" href=\"${url(newer)}\"><span>Next post →</span>${html.escape_text(newer.title)}</a>")
+    }
+    "<div role=\"navigation\" aria-label=\"Adjacent posts\" class=\"neighbors\">$links</div>"
+}

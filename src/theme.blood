@@ -49,7 +49,7 @@ priv fn page(meta: Page, content: str) -> str {
           if (theme) document.documentElement.dataset.theme = theme
         } catch {}
       </script>
-      <link rel="stylesheet" href="/style.css?v=8">
+      <link rel="stylesheet" href="/style.css?v=9">
     </head>
     <body>
       <div class="ambient" aria-hidden="true"></div>
@@ -130,14 +130,12 @@ priv fn home(origin: str, links: str) -> str {
     page(Page { origin: origin.clone(), title: "Cody Rouse", path: "/", kind: "website" }, content)
 }
 
-priv fn post_page(origin: str, p: Post) -> str {
+priv fn post_page(origin: str, p: Post, navigation: str = "") -> str {
     let title = html.escape_text(p.title)
     let cover = if p.cover.is_empty() { "" } else {
         "<img class=\"cover\" src=\"${html.escape_attr(p.cover)}\" alt=\"${html.escape_attr(p.cover_alt)}\">"
     }
-    let details = if p.legacy { "" } else { "${p.date} · " }
-    details.push("${minutes(p.body)} min read")
-    for tag in p.tags { details.push(" · <a href=\"/tags/$tag.html\">#$tag</a>") }
+    let details = details(p)
     if !p.tags.is_empty() { details.push(" · <a href=\"/tags/\">All tags</a>") }
     let prose = if p.name.ends_with(".txt") {
         "<p class=\"plain\">${html.escape_text(p.body)}</p>"
@@ -151,6 +149,7 @@ priv fn post_page(origin: str, p: Post) -> str {
             $cover
             $prose
           </article>
+          $navigation
         </main>
         <script>
           document.querySelectorAll('article a.youtube').forEach(link => {
@@ -172,10 +171,6 @@ priv fn post_page(origin: str, p: Post) -> str {
         alt: if p.cover.is_empty() { "Cody Rouse" } else { p.cover_alt.clone() }
     }
     page(meta, content)
-}
-
-priv fn post_link(p: Post) -> str {
-    "<li><a href=\"${url(p)}\">${html.escape_text(p.title)}</a></li>"
 }
 
 priv fn archive(origin: str, tag: str, links: str) -> str {

@@ -27,25 +27,42 @@ priv fn published(now: str) -> Vec<Post> needs { std.sys.Fs } fails { std.sys.Io
         if !slugs.insert(p.slug.clone()) { fail Invalid { reason: "Duplicate slug ${p.slug}" } }
         if p.status == "published" && (p.legacy || p.instant <= now) { posts.push(move p) }
     }
-    posts.sort_by { a, b =>
-        if a.instant == b.instant { b.name.cmp(a.name) } else { b.instant.cmp(a.instant) }
-    }
+    sort_posts(mut posts)
     posts
 }
 
-priv fn preview(origin: str, input: str, output: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Invalid } {
-    let post = parse_post(input, std.sys.Fs.read_text(input)?)?
-    std.sys.write_text(output, post_page(origin, post))?
+priv fn sort_posts(mut posts: Vec<Post>) {
+    posts.sort_by { a, b =>
+        if a.instant == b.instant { b.name.cmp(a.name) } else { b.instant.cmp(a.instant) }
+    }
+}
+
+priv fn preview(origin: str, input: str, output: str, now: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Invalid } {
+    let names = input.split("/")
+    let post = parse_post(names[names.len()-1], std.sys.Fs.read_text(input)?)?
+    let list: Vec<Post> = []
+    if std.sys.Fs.exists("posts")? {
+        for p in published(now)? {
+            if p.slug != post.slug { list.push(p.clone()) }
+        }
+    }
+    list.push(post.clone())
+    sort_posts(mut list)
+    for i in 0u64..list.len() {
+        if list[i].slug == post.slug {
+            std.sys.write_text(output, post_page(origin, post, neighbors(list, i)))?
+        }
+    }
 }
 
 pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed, Invalid } {
     let args = std.os.args()
     let origin = site_origin()?
+    let now = std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%FT%TZ")
     if args.is_empty() {
-        let now = std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%FT%TZ")
         generate(origin, published(now)?)?
     } else if args.len() == 3 && args[0] == "--preview" {
-        preview(origin, args[1], args[2])?
+        preview(origin, args[1], args[2], now)?
     } else {
         fail Invalid { reason: "Usage: ./blog [--preview INPUT OUTPUT]" }
     }

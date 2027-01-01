@@ -86,7 +86,7 @@ test "legacy files keep their URL, title, date and escaped content" {
         std.sys.write_text("posts/empty.md", "  ")?
         let posts = published("2027-01-01T00:00:00Z")?
         assert posts.len() == 2
-        assert post_link(posts[0]) == "<li><a href=\"/posts/02%20note.html\">Tea &amp; Toast</a></li>"
+        assert post_link(posts[0]).contains("<a href=\"/posts/02%20note.html\">Tea &amp; Toast</a>")
         let post = post_page(ORIGIN, posts[0])
         assert post.contains("<strong>Bold</strong>") && post.contains("&lt;script&gt;")
         assert post.contains("https://costerou.github.io/posts/02%20note.html")
@@ -109,7 +109,7 @@ test "collisions include drafts and legacy output names" {
 test "preview renders draft cover and metadata without writing site" {
     provide { std.sys.MemFs } {
         std.sys.write_text("input", fixture("tea", "cover: /assets/posts/tea/a.webp\ncover_alt: Tea & toast\npublish_at: 2999-01-01T00:00:00Z"))?
-        preview(ORIGIN, "input", "output")?
+        preview(ORIGIN, "input", "output", "2027-01-01T00:00:00Z")?
         let page = std.sys.Fs.read_text("output")?
         assert page.contains("<!doctype html>") && page.contains("https://costerou.github.io/assets/posts/tea/a.webp")
         assert page.contains("alt=\"Tea &amp; toast\"") && page.contains("<strong>here</strong>")
@@ -137,6 +137,7 @@ test "scheduled publication updates home, feeds, sitemap, tags and media togethe
         assert before.is_empty()
         let due = published("2027-01-01T00:00:01Z")?
         assert due.len() == 1 && due[0].slug == "tea"
+        assert neighbors(due, 0).is_empty() && post_link(due[0]).contains("Jan 1, 2027")
         let origin = "https://example.org"
         generate(origin, due)?
         assert !std.sys.Fs.read_text("site/index.html")?.contains("First posts coming soon")
@@ -176,4 +177,37 @@ test "zero-post home retains the portrait, ambient lighting, theme and animated 
     assert empty.contains("class=\"portrait\"") && empty.contains("class=\"ambient\"")
     assert empty.contains("localStorage.getItem('theme')") && empty.contains(TAGLINE)
     assert !home(ORIGIN, "<li>Post</li>").contains("First posts coming soon")
+}
+
+test "entries include accessible metadata, optional media and escaped summaries" {
+    let p = parse_post("tea.md", fixture("tea", "tags: [food]\ncover: /assets/posts/tea/a.webp\ncover_alt: Tea & toast\nexcerpt: <tea> & toast"))?
+    let entry = post_link(p)
+    assert entry.contains("<time datetime=\"2024-02-29\">Feb 29, 2024</time> · 1 min read")
+    assert entry.contains("href=\"/tags/food.html\">#food")
+    assert entry.contains("src=\"/assets/posts/tea/a.webp\" alt=\"Tea &amp; toast\"")
+    assert entry.contains("&lt;tea&gt; &amp; toast") && !entry.contains("Body here")
+    let simple = post_link(parse_post("tea.md", fixture("tea", ""))?)
+    assert simple.contains("Body here.") && !simple.contains("<img")
+    assert !post_link(parse_post("old.txt", "Hello\n\nHi")?).contains("1970")
+}
+
+test "navigation follows publication order and Studio replaces the current entry" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("posts")?
+        for slug in ["a", "b", "c"] {
+            std.sys.write_text("posts/$slug.md", fixture(slug, "status: published"))?
+        }
+        std.sys.write_text("posts/bb.md", fixture("bb", "status: draft"))?
+        let now = "2027-01-01T00:00:00Z"
+        let posts = published(now)?
+        assert !neighbors(posts, 0).contains("rel=\"next\"")
+        assert !neighbors(posts, 2).contains("rel=\"prev\"")
+        let middle = neighbors(posts, 1)
+        assert middle.contains("rel=\"prev\" href=\"/posts/a.html\"")
+        assert middle.contains("rel=\"next\" href=\"/posts/c.html\"")
+        std.sys.Fs.make_dir_all("temp")?
+        std.sys.write_text("temp/b.md", fixture("b", ""))?
+        preview(ORIGIN, "temp/b.md", "out", now)?
+        assert std.sys.Fs.read_text("out")? == post_page(ORIGIN, posts[1], middle)
+    }
 }
