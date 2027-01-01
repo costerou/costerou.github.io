@@ -1,0 +1,179 @@
+namespace blog
+
+priv fn fixture(slug: str, extra: str) -> str {
+    "---\ntitle: Tea & Toast\nslug: $slug\ndate: 2024-02-29\n$extra\n---\nBody **here**.\n"
+}
+
+priv fn rejected(source: str) -> bool {
+    let p: Option<Post> = try parse_post("test.md", source)
+    p is .None
+}
+
+test "frontmatter accepts Studio JSON and plain scalars with draft defaults" {
+    let p = parse_post("tea.md", fixture("tea", "tags: [tea, \"toast\"]\nupdated: null\npublish_at: null\nexcerpt: \"a: b\\n☕\""))?
+    assert p.title == "Tea & Toast"
+    assert p.excerpt == "a: b\n☕"
+    assert p.body == "Body **here**.\n"
+    assert p.status == "draft" && p.instant == "2024-02-29T00:00:00Z"
+    assert p.tags.len() == 2 && p.tags[1] == "toast"
+    assert p.cover.is_empty() && p.updated.is_empty()
+}
+
+test "malformed frontmatter never falls back to a public legacy entry" {
+    for extra in ["title: Duplicate", "updated: 2024-01-01", "publish_at: 2024-01-01T24:00:00Z",
+                  "status: live", "tags: [x,x]", "tags: [Bad]", "tags: nope", "excerpt: \"oops",
+                  "cover: /assets/posts/tea/a.jpg", "cover: /assets/posts/other/a.webp\ncover_alt: text",
+                  "cover: /assets/posts/tea/../a.jpg\ncover_alt: text", "status: draft\nstatus: published"] {
+        assert rejected(fixture("tea", extra))
+    }
+    assert rejected("---\ntitle: Incomplete")
+    assert rejected("---\nslug: tea\ndate: 2024-01-01\n---")
+    assert rejected(fixture("tea", "").replace("2024", "2023"))
+    assert rejected(fixture("tea", "").replace("Tea & Toast", "\"  \""))
+    for slug in ["bad--slug", "-x", "x-", "a/b", "Tea", "☕"] { assert rejected(fixture(slug, "")) }
+}
+
+test "reading minutes use whitespace words with a one minute minimum" {
+    assert minutes("") == 1
+    let text = ""
+    for _ in 0u64..100u64 { text.push("one\ttwo\n") }
+    assert minutes(text) == 1
+    assert minutes("$text three") == 2
+}
+
+test "gallery, blockquote, callouts and fenced language labels" {
+    let content = markdown(":::gallery\n![one](/a.jpg)\n![two](https://example.org/b.png)\n:::\n> Hi\n\n:::callout\n**Yes**\n:::")
+    assert content.contains("class=\"gallery\"") && content.contains("alt=\"one\"") && content.contains("alt=\"two\"")
+    assert content.contains("<blockquote>") && content.contains("callout note") && content.contains("<strong>Yes</strong>")
+    for kind in ["info", "tip", "warn", "note"] {
+        assert markdown(":::callout $kind\nText\n:::").contains("callout $kind")
+    }
+    for fence in ["```", "~~~~"] {
+        let code = markdown("${fence}blood\n:::gallery\n:::video /a.mp4\nhttps://youtu.be/abcDEF_123-\n:::\n$fence")
+        assert code.contains("<small>blood</small>") && code.contains("language-blood")
+        assert !code.contains("<video") && !code.contains("nocookie") && !code.contains("<div")
+    }
+}
+
+test "YouTube requires an exact host and video id and loads only on demand" {
+    for src in ["https://youtu.be/abcDEF_123-?si=x", ":::youtube https://www.youtube.com/watch?t=3&v=abcDEF_123-"] {
+        let result = markdown(src)
+        assert result.contains("https://www.youtube-nocookie.com/embed/abcDEF_123-")
+        assert !result.contains("<iframe") && !result.contains("<img")
+    }
+    for src in ["https://youtu.be/short", "https://youtube.com.bad/watch?v=abcdefghijk", "https://youtu.be/abcdefghij!"] {
+        assert !markdown(src).contains("youtube-nocookie")
+    }
+}
+
+test "media controls are rebuilt from safe sources without raw HTML" {
+    let result = markdown(":::audio /a.mp3\n:::video https://example.org/v.mp4\n<video src='/local.mp4' onplay='bad()'></video>\n<audio controls src=\"/b.ogg\"></audio>")
+    assert result.contains("<audio controls") && result.contains("<video controls")
+    assert result.contains("/local.mp4") && result.contains("/b.ogg") && !result.contains("onplay")
+    assert markdown("<script>alert(1)</script>").contains("&lt;script&gt;")
+    for src in ["http://example.org/x", "//evil.org/x", "javascript:bad", "data:text/html,bad", "/\\evil"] {
+        assert !markdown(":::video $src").contains("<video")
+        assert !markdown("![bad]($src)").contains("<img")
+    }
+}
+
+test "legacy files keep their URL, title, date and escaped content" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("posts")?
+        std.sys.write_text("posts/01.txt", "Earlier\n\n<em>plain</em>")?
+        std.sys.write_text("posts/02 note.md", "# Tea & Toast\r\n\r\n**Bold**\n\n<script>")?
+        std.sys.write_text("posts/.draft.md", "Draft")?
+        std.sys.write_text("posts/empty.md", "  ")?
+        let posts = published("2027-01-01T00:00:00Z")?
+        assert posts.len() == 2
+        assert post_link(posts[0]) == "<li><a href=\"/posts/02%20note.html\">Tea &amp; Toast</a></li>"
+        let post = post_page(ORIGIN, posts[0])
+        assert post.contains("<strong>Bold</strong>") && post.contains("&lt;script&gt;")
+        assert post.contains("https://costerou.github.io/posts/02%20note.html")
+        assert url(posts[1]) == "/posts/01.txt.html"
+        assert post_page(ORIGIN, posts[1]).contains("&lt;em&gt;plain&lt;/em&gt;")
+        assert parse_post("2023-11-21 hello.md", "Hi")?.date == "2023-11-21"
+    }
+}
+
+test "collisions include drafts and legacy output names" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("posts")?
+        std.sys.write_text("posts/tea.md", "# Legacy")?
+        std.sys.write_text("posts/other.md", fixture("tea", ""))?
+        let posts: Option<Vec<Post>> = try published("2027-01-01T00:00:00Z")
+        assert posts is .None
+    }
+}
+
+test "preview renders draft cover and metadata without writing site" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("input", fixture("tea", "cover: /assets/posts/tea/a.webp\ncover_alt: Tea & toast\npublish_at: 2999-01-01T00:00:00Z"))?
+        preview(ORIGIN, "input", "output")?
+        let page = std.sys.Fs.read_text("output")?
+        assert page.contains("<!doctype html>") && page.contains("https://costerou.github.io/assets/posts/tea/a.webp")
+        assert page.contains("alt=\"Tea &amp; toast\"") && page.contains("<strong>here</strong>")
+        assert !page.contains("og:image:width") && !std.sys.Fs.exists("site")?
+    }
+}
+
+test "scheduled publication updates home, feeds, sitemap, tags and media together" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("posts")?
+        std.sys.Fs.make_dir_all("src")?
+        std.sys.write_text("src/style.css", "")?
+        for slug in ["tea", "draft", "later"] {
+            std.sys.Fs.make_dir_all("assets/posts/$slug")?
+            std.sys.write_text("assets/posts/$slug/a.jpg", "jpg")?
+        }
+        for asset in ["profile.jpg", "favicon.svg", "newsreader.woff2", "dm-sans.woff2",
+                      "newsreader-LICENSE.txt", "dm-sans-LICENSE.txt"] {
+            std.sys.write_text("assets/$asset", "file")?
+        }
+        std.sys.write_text("posts/tea.md", fixture("tea", "status: published\npublish_at: 2027-01-01T00:00:01Z\ntags: [food]"))?
+        std.sys.write_text("posts/draft.md", fixture("draft", ""))?
+        std.sys.write_text("posts/later.md", fixture("later", "status: published").replace("2024-02-29", "2999-02-28"))?
+        let before = published("2027-01-01T00:00:00Z")?
+        assert before.is_empty()
+        let due = published("2027-01-01T00:00:01Z")?
+        assert due.len() == 1 && due[0].slug == "tea"
+        let origin = "https://example.org"
+        generate(origin, due)?
+        assert !std.sys.Fs.read_text("site/index.html")?.contains("First posts coming soon")
+        assert std.sys.Fs.read_text("site/tags/food.html")?.contains("/posts/tea.html")
+        assert std.sys.Fs.read_text("site/tags/index.html")?.contains("/tags/food.html")
+        assert std.sys.Fs.exists("site/assets/posts/tea/a.jpg")?
+        assert !std.sys.Fs.exists("site/assets/posts/draft")? && !std.sys.Fs.exists("site/assets/posts/later")?
+        for file in ["rss.xml", "atom.xml", "sitemap.xml"] {
+            let xml = std.sys.Fs.read_text("site/$file")?
+            assert xml.contains("$origin/posts/tea.html") && !xml.contains("later.html") && !xml.contains("draft.html")
+        }
+        assert std.sys.Fs.read_text("site/rss.xml")?.contains("Fri, 01 Jan 2027 00:00:01 GMT")
+        assert std.sys.Fs.read_text("site/atom.xml")?.contains("Tea &amp; Toast")
+        generate(origin, before)?
+        assert std.sys.Fs.read_text("site/index.html")?.contains("First posts coming soon")
+        assert !std.sys.Fs.exists("site/assets/posts/tea")? && !std.sys.Fs.exists("site/posts/tea.html")?
+        assert !std.sys.Fs.exists("site/tags/food.html")?
+    }
+}
+
+test "effective instant overrides date and filename breaks ties descending" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("posts")?
+        for slug in ["alpha", "beta"] {
+            std.sys.write_text("posts/$slug.md", fixture(slug, "status: published"))?
+        }
+        std.sys.write_text("posts/a.md", fixture("a", "status: published\npublish_at: 2026-03-01T00:00:00Z").replace("2024-02-29", "2999-01-01"))?
+        let posts = published("2026-03-01T00:00:00Z")?
+        assert posts.len() == 3 && posts[0].slug == "a"
+        assert posts[1].slug == "beta" && posts[2].slug == "alpha"
+    }
+}
+
+test "zero-post home retains the portrait, ambient lighting, theme and animated book" {
+    let empty = home(ORIGIN, "")
+    assert empty.contains("First posts coming soon") && empty.contains("class=\"rays\"")
+    assert empty.contains("class=\"portrait\"") && empty.contains("class=\"ambient\"")
+    assert empty.contains("localStorage.getItem('theme')") && empty.contains(TAGLINE)
+    assert !home(ORIGIN, "<li>Post</li>").contains("First posts coming soon")
+}

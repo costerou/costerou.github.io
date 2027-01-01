@@ -1,195 +1,52 @@
 namespace blog
 
-priv const ORIGIN: str = "https://costerou.github.io"
-priv const TAGLINE: str = "my thoughts and other archive worthy moments in my life, documented here on my blog."
-
-priv struct Page {
-    title: str,
-    path: str,
-    kind: str,
-}
-
-priv fn page(meta: Page, content: str) -> str {
-    let path = meta.path
-    let kind = meta.kind
-    let title = meta.title
-    let safe_title = html.escape_text(title)
-    let meta_title = html.escape_attr(title)
-    """
-    <!doctype html>
-    <html lang="en">
-    <head>
-      <meta charset="utf-8">
-      <meta name="viewport" content="width=device-width, initial-scale=1">
-      <title>$safe_title</title>
-      <meta name="author" content="Cody Rouse">
-      <meta name="description" content="Cody Rouse’s personal blog. $TAGLINE">
-      <link rel="canonical" href="$ORIGIN$path">
-      <meta property="og:site_name" content="Cody Rouse">
-      <meta property="og:type" content="$kind">
-      <meta property="og:title" content="$meta_title">
-      <meta property="og:description" content="$TAGLINE">
-      <meta property="og:url" content="$ORIGIN$path">
-      <meta property="og:image" content="$ORIGIN/profile.jpg">
-      <meta property="og:image:alt" content="Cody Rouse">
-      <meta property="og:image:width" content="512">
-      <meta property="og:image:height" content="512">
-      <meta name="twitter:card" content="summary">
-      <link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml">
-      <link rel="preload" as="font" type="font/woff2" href="/newsreader.woff2" crossorigin>
-      <script>
-        try {
-          const theme = localStorage.getItem('theme')
-          if (theme) document.documentElement.dataset.theme = theme
-        } catch {}
-      </script>
-      <link rel="stylesheet" href="/style.css?v=7">
-    </head>
-    <body>
-      <div class="ambient" aria-hidden="true"></div>
-      <header>
-        <a class="home-link" href="/" aria-label="Home">
-          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 10l9-7.5 9 7.5v9a2 2 0 0 1-2 2h-4v-8H9v8H5a2 2 0 0 1-2-2Z"/>
-          </svg>
-        </a>
-        <nav aria-label="Links and appearance">
-          <a href="https://github.com/costerou" aria-label="Cody on GitHub" title="GitHub">
-            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .7A11.6 11.6 0 0 0 8.34 23.3c.58.1.79-.25.79-.56v-2.16c-3.23.7-3.91-1.37-3.91-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.06-.73.08-.71.08-.71 1.17.08 1.79 1.2 1.79 1.2 1.04 1.78 2.73 1.26 3.4.96.1-.75.4-1.26.74-1.55-2.58-.3-5.3-1.3-5.3-5.74 0-1.27.46-2.31 1.2-3.12-.12-.29-.52-1.48.12-3.08 0 0 .98-.31 3.2 1.19a11 11 0 0 1 5.84 0c2.22-1.5 3.2-1.19 3.2-1.19.64 1.6.24 2.79.12 3.08a4.5 4.5 0 0 1 1.2 3.12c0 4.46-2.72 5.44-5.31 5.73.42.36.79 1.07.79 2.15v3.19c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"/></svg>
-            GitHub
-          </a>
-          <button hidden aria-label="Toggle dark mode" title="Toggle dark mode">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path class="moon" d="M21 13A9.5 9.5 0 0 1 11 3a9.2 9.2 0 1 0 10 10Z"/>
-              <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/></g>
-            </svg>
-          </button>
-        </nav>
-      </header>
-      <script>
-        const toggle = document.querySelector('button')
-        const root = document.documentElement
-        toggle.hidden = false
-        toggle.onclick = () => {
-          const theme = getComputedStyle(root).colorScheme === 'dark' ? 'light' : 'dark'
-          root.dataset.theme = theme
-          try { localStorage.setItem('theme', theme) } catch {}
+priv fn site_origin() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Invalid } {
+    if !std.sys.Fs.exists("CNAME")? { return ORIGIN }
+    let host = std.sys.Fs.read_text("CNAME")?.trim()
+    for label in host.split(".") {
+        if label.is_empty() || label.len() > 63 || label.starts_with("-") || label.ends_with("-") {
+            fail Invalid { reason: "Invalid custom domain" }
         }
-      </script>
-      $content
-      <footer>© Cody Rouse</footer>
-    </body>
-    </html>
-    """
-}
-
-priv fn home(links: str) -> str {
-    let posts = if links.is_empty() {
-        """
-        <div class="soon">
-          <svg viewBox="0 0 144 96" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <ellipse cx="72" cy="82" rx="55" ry="4" fill="currentColor" stroke="none" opacity=".08"/>
-            <path d="M72 78Q54 68 22 74L20 33Q52 26 72 39Q92 26 124 33L122 74Q90 68 72 78Z" fill="var(--binding)"/>
-            <path d="M72 75Q54 63 25 69L24 29Q49 24 72 37Q95 24 120 29L119 69Q90 63 72 75Z" fill="var(--paper)"/>
-            <path d="M72 74Q55 59 30 63L29 23Q57 21 72 35Q87 21 115 23L114 63Q89 59 72 74Z" fill="var(--page)"/>
-            <path d="M72 35v39"/>
-            <path opacity=".48" d="M38 34q14 0 25 7m-25 1q15 0 25 7m-25 1q8 0 14 2m29-11q11-7 25-7M81 49q11-7 25-7M81 57q9-6 18-6"/>
-            <path d="M98 24v20l5-5 5 3V23Z" fill="var(--binding)" stroke="none"/>
-            <g class="rays" stroke="var(--binding)">
-              <path d="M72 19V8m-10 13-5-8m25 8 5-8M9 48h4m118-7h5"/>
-            </g>
-          </svg>
-          <p>First posts coming soon</p>
-        </div>
-        """
-    } else {
-        "<ul>$links</ul>"
+        for b in std.bytes.of_str(label) {
+            if !std.text.is_ascii_alnum(b) && b != 45 { fail Invalid { reason: "Invalid custom domain" } }
+        }
     }
-    let content = """
-        <main class="home">
-          <div class="intro">
-            <div class="portrait"><img src="/profile.jpg" alt="Cody Rouse" width="512" height="512"></div>
-            <div>
-              <h1>Cody Rouse</h1>
-              <p class="tagline">$TAGLINE</p>
-              <p class="channel">also check out my <a href="https://www.youtube.com/@justaguynamedcody/"><svg viewBox="0 0 24 18" aria-hidden="true"><rect x="0" y="1" width="24" height="16" rx="4" fill="#e43a35"/><path d="M10 5.5v7l6-3.5Z" fill="white"/></svg>youtube channel</a>.</p>
-            </div>
-          </div>
-          <section>
-            <h2>Posts</h2>
-            $posts
-          </section>
-        </main>
-        """
-    page(Page { title: "Cody Rouse", path: "/", kind: "website" }, content)
+    "https://$host"
 }
 
-priv fn render_posts() -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    let names: Vec<str> = []
+priv fn published(now: str) -> Vec<Post> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Invalid } {
+    let posts: Vec<Post> = []
+    let slugs: Set<str> = Set.new()
     for entry in std.sys.Fs.list("posts")? {
-        if entry.kind == .File && !entry.name.starts_with(".") &&
-            (entry.name.ends_with(".md") || entry.name.ends_with(".txt")) {
-            names.push(entry.name.clone())
-        }
+        let name = entry.name
+        if entry.kind != .File || name.starts_with(".") ||
+            (!name.ends_with(".md") && !name.ends_with(".txt")) { continue }
+        let source = std.sys.Fs.read_text("posts/$name")?
+        if source.trim().is_empty() { continue }
+        let p = parse_post(name, source) catch { Invalid { reason } => fail Invalid { reason: "$name: $reason" } }
+        if !slugs.insert(p.slug.clone()) { fail Invalid { reason: "Duplicate slug ${p.slug}" } }
+        if p.status == "published" && (p.legacy || p.instant <= now) { posts.push(move p) }
     }
-    names.sort_by { a, b => b.cmp(a) }
-    let links = ""
-    for name in names {
-        let source = std.sys.Fs.read_text("posts/$name")?.trim()
-        if source.is_empty() { continue }
-        let end = source.find("\n") ?? source.len()
-        let first = source[0..end].trim()
-        let title = first.strip_prefix("# ") ?? first.clone()
-        let body = source[end..source.len()].trim()
-        let prose = if name.ends_with(".md") { md.to_html(body) } else {
-            "<p class=\"plain\">${html.escape_text(body)}</p>"
-        }
-        let file = name.strip_suffix(".md") ?? name.clone()
-        let url = "/posts/${std.enc.percent_encode(file, .Component)}.html"
-        let label = html.escape_text(title)
-        let content = """
-            <main class="post">
-              <a href="/">← All posts</a>
-              <article><h1>$label</h1>$prose</article>
-            </main>
-            """
-        let meta = Page { title: "$title · Cody Rouse", path: url.clone(), kind: "article" }
-        std.sys.write_text("site/posts/$file.html", page(meta, content))?
-        links.push("<li><a href=\"$url\">$label</a></li>")
+    posts.sort_by { a, b =>
+        if a.instant == b.instant { b.name.cmp(a.name) } else { b.instant.cmp(a.instant) }
     }
-    links
+    posts
 }
 
-pub fn main() needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
-    if std.sys.Fs.exists("site/posts")? { std.sys.Fs.remove_tree("site/posts")? }
-    std.sys.Fs.make_dir_all("site/posts")?
-    for asset in ["profile.jpg", "favicon.svg", "newsreader.woff2", "dm-sans.woff2",
-                  "newsreader-LICENSE.txt", "dm-sans-LICENSE.txt"] {
-        std.sys.Fs.write("site/$asset", std.sys.Fs.read("assets/$asset")?)?
-    }
-    std.sys.write_text("site/style.css", std.sys.Fs.read_text("src/style.css")?)?
-    std.sys.write_text("site/index.html", home(render_posts()?))?
+priv fn preview(origin: str, input: str, output: str) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, Invalid } {
+    let post = parse_post(input, std.sys.Fs.read_text(input)?)?
+    std.sys.write_text(output, post_page(origin, post))?
 }
 
-test "empty home and post index are mutually exclusive" {
-    assert home("").contains("First posts coming soon")
-    assert !home("<li>Post</li>").contains("First posts coming soon")
-}
-
-test "publish in reverse filename order with safe titles, URLs and bodies" {
-    provide { std.sys.MemFs } {
-        std.sys.Fs.make_dir_all("posts")?
-        std.sys.Fs.make_dir_all("site/posts")?
-        std.sys.write_text("posts/01.txt", "Earlier\n\n<em>plain</em>")?
-        std.sys.write_text("posts/02 note.md", "# Tea & Toast\r\n\r\n**Bold**\n\n<script>")?
-        std.sys.write_text("posts/.draft.md", "Draft")?
-        std.sys.write_text("posts/empty.md", "  ")?
-        let links = render_posts()?
-        assert links == "<li><a href=\"/posts/02%20note.html\">Tea &amp; Toast</a></li><li><a href=\"/posts/01.txt.html\">Earlier</a></li>"
-        let post = std.sys.Fs.read_text("site/posts/02 note.html")?
-        assert post.contains("<strong>Bold</strong>")
-        assert post.contains("&lt;script&gt;")
-        assert post.contains("https://costerou.github.io/posts/02%20note.html")
-        assert std.sys.Fs.read_text("site/posts/01.txt.html")?.contains("&lt;em&gt;plain&lt;/em&gt;")
+pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, std.Malformed, Invalid } {
+    let args = std.os.args()
+    let origin = site_origin()?
+    if args.is_empty() {
+        let now = std.time.format_civil(std.time.utc(std.sys.Clock.wall()), "%FT%TZ")
+        generate(origin, published(now)?)?
+    } else if args.len() == 3 && args[0] == "--preview" {
+        preview(origin, args[1], args[2])?
+    } else {
+        fail Invalid { reason: "Usage: ./blog [--preview INPUT OUTPUT]" }
     }
 }

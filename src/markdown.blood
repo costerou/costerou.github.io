@@ -1,0 +1,144 @@
+namespace blog
+
+priv fn safe_media(src: str) -> bool {
+    if src.is_empty() || src.starts_with("//") || src.contains("\\") || src.contains("\"") ||
+        src.contains("<") || src.contains(">") { return false }
+    for b in std.bytes.of_str(src) {
+        if b <= 32 || b == 127 { return false }
+    }
+    if src.starts_with("https://") {
+        let host = src[8..src.len()].clone().split("/")[0].clone()
+        return !host.is_empty() && !host.contains("@") && !host.starts_with("?") && !host.starts_with("#")
+    }
+    !src.contains(":") && !src.contains("..") && !src.starts_with("&")
+}
+
+// Apply the same media policy to inline and reference images after Markdown
+// has resolved destinations. Only operate on markup emitted by safe md.to_html.
+priv fn markdown_block(source: str) -> str {
+    let result = ""
+    let parts = md.to_html(source).split("<img src=\"")
+    for i in 0u64..parts.len() {
+        let part = parts[i].clone()
+        if i == 0 { result.push(part); continue }
+        let end = part.find("\"") ?? part.len()
+        if safe_media(part[0..end]) {
+            result.push("<img src=\"$part")
+        } else {
+            let stop = part.find(">") ?? part.len()
+            if stop < part.len() { result.push(part[stop+1..part.len()]) }
+        }
+    }
+    let blocks = result.split("<pre><code class=\"language-")
+    let out = blocks[0].clone()
+    for i in 1u64..blocks.len() {
+        let part = blocks[i].clone()
+        let end = part.find("\"") ?? 0
+        out.push("<pre><small>${part[0..end]}</small><code class=\"language-$part")
+    }
+    out
+}
+
+priv fn youtube(src: str) -> str {
+    let id = ""
+    let clean = src.split("#")[0].clone()
+    if clean.starts_with("https://youtu.be/") {
+        id = clean[17..clean.len()].clone().split("?")[0].clone()
+    } else {
+        for host in ["www.youtube.com", "youtube.com", "m.youtube.com"] {
+            if clean.starts_with("https://$host/watch?") {
+                for arg in clean.split("?")[1].split("&") {
+                    if arg.starts_with("v=") { id = arg[2..arg.len()].clone() }
+                }
+            }
+        }
+    }
+    if id.len() != 11 { return "" }
+    for b in std.bytes.of_str(id) {
+        if !std.text.is_ascii_alnum(b) && b != 45 && b != 95 { return "" }
+    }
+    // No third-party requests until the reader activates the link.
+    """
+    <a class="youtube" href="https://www.youtube-nocookie.com/embed/$id" aria-label="Play YouTube video">▶ Play YouTube video</a>
+    """
+}
+
+priv fn single_media(line: str) -> str {
+    if line.starts_with(":::youtube ") { return youtube(line[11..line.len()].trim()) }
+    if line.starts_with("https://") { return youtube(line) }
+    for kind in ["video", "audio"] {
+        let src = ""
+        if line.starts_with(":::$kind ") {
+            src = line[9..line.len()].trim()
+        } else if line.starts_with("<$kind ") && line.ends_with("</$kind>") {
+            // Extract a quoted source only. Never copy author HTML or events.
+            for quote in ["\"", "'"] {
+                let parts = line.split(" src=$quote")
+                if parts.len() == 2 && parts[1].contains(quote) {
+                    src = parts[1].split(quote)[0].clone()
+                }
+            }
+        }
+        if safe_media(src) {
+            return "<$kind controls preload=\"metadata\" src=\"${html.escape_attr(src)}\"></$kind>"
+        }
+    }
+    ""
+}
+
+priv fn fence_marker(line: str) -> str {
+    if !line.starts_with("```") && !line.starts_with("~~~") { return "" }
+    let n = 3u64
+    while n < line.len() && line.byte(n) == line.byte(0) { n += 1 }
+    if line.byte(0) == 96 && line[n..line.len()].contains("`") { return "" }
+    line[0..n].clone()
+}
+
+priv fn markdown(body: str) -> str {
+    let out = ""
+    let chunk = ""
+    let fence = ""
+    let container = ""
+    for raw in body.lines() {
+        let line = raw.trim()
+        let indented = raw.starts_with("    ") || raw.starts_with("\t")
+        if !fence.is_empty() {
+            if !indented && line.starts_with(fence) && fence_marker(line) == line { fence = "" }
+        } else if !indented {
+            fence = fence_marker(line)
+            if line == ":::" && !container.is_empty() {
+                out.push(markdown_block(chunk))
+                out.push("</div>")
+                chunk = ""
+                container = ""
+                continue
+            }
+            if container.is_empty() && (line == ":::gallery" || line == ":::callout" || line.starts_with(":::callout ")) {
+                let kind = line.strip_prefix(":::callout ") ?? "note"
+                if kind == "note" || kind == "info" || kind == "tip" || kind == "warn" {
+                    out.push(markdown_block(chunk))
+                    chunk = ""
+                    container = if line == ":::gallery" { "gallery" } else { "callout" }
+                    if container == "gallery" { out.push("<div class=\"gallery\">") }
+                    else { out.push("<div class=\"callout $kind\"><strong>$kind</strong>") }
+                    continue
+                }
+            }
+            let media = single_media(line)
+            if !media.is_empty() {
+                out.push(markdown_block(chunk))
+                chunk = ""
+                out.push(media)
+                continue
+            }
+            if container == "gallery" && line.starts_with("![") {
+                out.push(markdown_block(line))
+                continue
+            }
+        }
+        chunk.push("$raw\n")
+    }
+    out.push(markdown_block(chunk))
+    if !container.is_empty() { out.push("</div>") }
+    out
+}

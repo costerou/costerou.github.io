@@ -225,3 +225,18 @@ article pre { padding: 1em; background: var(--rule); }
   .intro { gap: 2rem; }
   section { margin-top: 6rem; }
 }
+
+article .details, article pre small { color: var(--muted); font-size: .9rem; }
+article pre small { display: block; margin-bottom: .5rem; }
+article .cover, article video, article audio, article iframe, article .youtube { width: 100%; display: block; margin: 1em 0; border: 0; }
+article iframe, article .youtube { aspect-ratio: 16 / 9; }
+article .youtube { display: grid; place-items: center; background: var(--rule); }
+article .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); gap: .75rem; }
+article .gallery p { margin: 0; }
+article .gallery img { display: block; width: 100%; }
+article blockquote, article .callout { margin: 1.5em 0; padding: .25em 1em; border-left: 3px solid var(--accent); }
+article .callout { background: color-mix(in srgb, var(--rule) 35%, transparent); padding-top: 1em; }
+article .callout > strong { text-transform: capitalize; }
+article .tip { border-color: #809055; }
+article .warn { border-color: #c56b42; }
+article .info { border-color: #618698; }

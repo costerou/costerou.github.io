@@ -1,0 +1,166 @@
+namespace blog
+
+@derive(Show)
+struct Invalid { reason: str }
+
+priv struct Post {
+    name: str
+    slug: str
+    title: str
+    date: str
+    instant: str
+    updated: str = ""
+    status: str = "draft"
+    excerpt: str = ""
+    tags: Vec<str> = []
+    cover: str = ""
+    cover_alt: str = ""
+    body: str
+    legacy: bool = false
+}
+
+priv fn url(p: Post) -> str {
+    "/posts/${std.enc.percent_encode(p.slug, .Component)}.html"
+}
+
+priv fn minutes(body: str) -> u64 {
+    let n = std.text.split_whitespace(body).len()
+    if n == 0 { 1 } else { (n + 199) / 200 }
+}
+
+priv fn valid_slug(s: str) -> bool {
+    if s.is_empty() || s.len() > 80 || s.starts_with("-") || s.ends_with("-") || s.contains("--") { return false }
+    for b in std.bytes.of_str(s) {
+        if b != 45 && !std.text.is_ascii_digit(b) && !(b >= 97 && b <= 122) { return false }
+    }
+    true
+}
+
+priv fn valid_date(s: str) -> bool {
+    let d: Option<std.time.Date> = try std.time.parse_date(s)
+    !s.starts_with("0000") && d is .Some(_)
+}
+
+priv fn valid_stamp(s: str) -> bool {
+    if s.len() != 20 || s.byte(10) != 84 || s.byte(13) != 58 || s.byte(16) != 58 || s.byte(19) != 90 { return false }
+    for i in 11u64..19u64 {
+        if i != 13 && i != 16 && !std.text.is_ascii_digit(s.byte(i)) { return false }
+    }
+    valid_date(s[0..10]) && s[11..13] < "24" && s[14..16] < "60" && s[17..19] < "60"
+}
+
+// Studio writes JSON strings inside a flat YAML mapping. Plain scalars and
+// inline lists are also accepted. Unsupported YAML must never imply publication.
+priv fn scalar(raw: str) -> str fails { Invalid } {
+    if raw.starts_with("\"") {
+        return std.json.decode<str>(raw) catch { _ => fail Invalid { reason: "Invalid quoted string" } }
+    }
+    if raw.starts_with("'") && raw.ends_with("'") && raw.len() >= 2 {
+        let value = raw[1..raw.len()-1].clone()
+        if !value.replace("''", "").contains("'") { return value.replace("''", "'") }
+    }
+    let value = raw.split(" #")[0].trim()
+    if value.is_empty() || value == "null" || value == "~" || value.contains(": ") ||
+        value.ends_with(":") || value.starts_with("- ") {
+        fail Invalid { reason: "Expected a string" }
+    }
+    for prefix in ["[", "{", "'", "#", "|", ">", "&", "*", "!"] {
+        if value.starts_with(prefix) { fail Invalid { reason: "Unsupported YAML scalar" } }
+    }
+    value
+}
+
+priv fn parse_tags(raw: str) -> Vec<str> fails { Invalid } {
+    if !raw.starts_with("[") || !raw.ends_with("]") { fail Invalid { reason: "Expected inline tags" } }
+    let tags: Vec<str> = []
+    let list = raw[1..raw.len()-1].trim()
+    if !list.is_empty() {
+        for item in list.split(",") {
+            let tag = scalar(item.trim())?
+            if !valid_slug(tag) || tags.contains(tag) { fail Invalid { reason: "Invalid or duplicate tag" } }
+            tags.push(move tag)
+        }
+    }
+    tags
+}
+
+priv fn valid_cover(slug: str, cover: str) -> bool {
+    let file = cover.strip_prefix("/assets/posts/$slug/") ?? ""
+    if file.is_empty() || file.starts_with(".") { return false }
+    for b in std.bytes.of_str(file) {
+        if !std.text.is_ascii_alnum(b) && b != 45 && b != 95 && b != 46 { return false }
+    }
+    let lower = std.text.ascii_lower_str(file)
+    lower.ends_with(".jpg") || lower.ends_with(".jpeg") || lower.ends_with(".webp") || lower.ends_with(".png")
+}
+
+priv fn parse_post(name: str, source: str) -> Post fails { Invalid } {
+    let normalized = source.strip_prefix("﻿") ?? source.clone()
+    let text = normalized.replace("\r\n", "\n")
+    let start = text.trim()
+    let end = start.find("\n") ?? start.len()
+    let first = start[0..end].trim()
+    if first.starts_with("--- ") || first.starts_with("---\t") {
+        fail Invalid { reason: "Invalid frontmatter opening" }
+    }
+    if first != "---" {
+        let date = if name.len() >= 10 && name.is_char_boundary(10) && valid_date(name[0..10]) {
+            name[0..10].clone()
+        } else { "1970-01-01" }
+        return Post {
+            name: name.clone(), slug: name.strip_suffix(".md") ?? name.clone(),
+            title: first.strip_prefix("# ") ?? first.clone(), legacy: true,
+            date: date.clone(), instant: "${date}T00:00:00Z", status: "published",
+            body: start[end..start.len()].trim()
+        }
+    }
+    if !text.starts_with("---\n") { fail Invalid { reason: "Invalid frontmatter opening" } }
+    let close = "$text\n".find("\n---\n") ?? 0
+    if close < 4 { fail Invalid { reason: "Missing frontmatter or closing delimiter" } }
+    let fields: Map<str,str> = Map.new()
+    let tags: Vec<str> = []
+    for line in text[4..close].lines() {
+        if line.trim().is_empty() || line.starts_with("#") { continue }
+        if std.text.is_ascii_space(line.byte(0)) { fail Invalid { reason: "Unexpected indentation" } }
+        let sep = line.find(":") ?? 0
+        let key = line[0..sep].trim()
+        if fields.contains(key) { fail Invalid { reason: "Duplicate field $key" } }
+        if sep == 0 || sep + 1 >= line.len() || !std.text.is_ascii_space(line.byte(sep+1)) {
+            fail Invalid { reason: "Invalid mapping" }
+        }
+        let raw = line[sep+1..line.len()].trim()
+        let value = match key {
+            "tags" => { tags = parse_tags(raw)?; "" },
+            "updated" | "publish_at" => {
+                if raw == "null" { "" } else {
+                    let stamp = scalar(raw)?
+                    if !valid_stamp(stamp) { fail Invalid { reason: "Invalid $key" } }
+                    stamp
+                }
+            },
+            "title" | "slug" | "date" | "status" | "excerpt" | "cover" | "cover_alt" => scalar(raw)?,
+            _ => fail Invalid { reason: "Unknown field $key" },
+        }
+        fields.insert(move key, move value)
+    }
+    let slug = fields.get("slug") ?? ""
+    let title = fields.get("title") ?? ""
+    let date = fields.get("date") ?? ""
+    let status = fields.get("status") ?? "draft"
+    let cover = fields.get("cover") ?? ""
+    let alt = fields.get("cover_alt") ?? ""
+    if !valid_slug(slug) || title.trim().is_empty() || !valid_date(date) {
+        fail Invalid { reason: "Invalid slug, title or date" }
+    }
+    if status != "draft" && status != "published" { fail Invalid { reason: "Invalid status" } }
+    if !cover.is_empty() && (!valid_cover(slug, cover) || alt.trim().is_empty()) {
+        fail Invalid { reason: "Invalid cover or missing alt text" }
+    }
+    let at = fields.get("publish_at") ?? ""
+    let body = if close + 5 <= text.len() { text[close+5..text.len()].clone() } else { "" }
+    Post {
+        name: name.clone(), slug, title, date: date.clone(), status, cover, cover_alt: alt,
+        updated: fields.get("updated") ?? "", excerpt: fields.get("excerpt") ?? "",
+        instant: if at.is_empty() { "${date}T00:00:00Z" } else { at }, tags, body
+    }
+}

@@ -1,0 +1,103 @@
+namespace blog
+
+priv fn rss_date(instant: str) -> str fails { std.Malformed } {
+    let date = std.time.parse_date(instant[0..10])?
+    let day = std.time.weekday_short(std.time.weekday(date))
+    let month = std.time.month_short(date.month)
+    "$day, ${instant[8..10]} $month ${instant[0..4]} ${instant[11..19]} GMT"
+}
+
+priv fn syndicate(origin: str, posts: Vec<Post>, tags: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let rss = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <rss version="2.0"><channel><title>Cody Rouse</title><link>$origin/</link><description>$TAGLINE</description>
+        """
+    let sitemap = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+        <url><loc>$origin/</loc></url><url><loc>$origin/tags/</loc></url>
+        """
+    for tag in tags { sitemap.push("<url><loc>$origin/tags/$tag.html</loc></url>") }
+    let entries = ""
+    let latest = "1970-01-01T00:00:00Z"
+    for p in posts {
+        let link = "$origin${html.escape_text(url(p))}"
+        let title = html.escape_text(p.title)
+        let summary = if p.excerpt.is_empty() { title.clone() } else { html.escape_text(p.excerpt) }
+        let updated = if p.updated.is_empty() { p.instant.clone() } else { p.updated.clone() }
+        if updated > latest { latest = updated.clone() }
+        sitemap.push("<url><loc>$link</loc><lastmod>$updated</lastmod></url>")
+        rss.push("""
+            <item><title>$title</title><link>$link</link><guid>$link</guid>
+            <description>$summary</description><pubDate>${rss_date(p.instant)?}</pubDate></item>
+            """)
+        entries.push("""
+            <entry><title>$title</title><id>$link</id><link href="$link"/>
+            <published>${p.instant}</published><updated>$updated</updated><summary>$summary</summary></entry>
+            """)
+    }
+    let atom = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <feed xmlns="http://www.w3.org/2005/Atom">
+        <title>Cody Rouse</title><author><name>Cody Rouse</name></author>
+        <id>$origin/</id><link href="$origin/"/><link rel="self" href="$origin/atom.xml"/>
+        <updated>$latest</updated>$entries</feed>
+        """
+    std.sys.write_text("site/rss.xml", "$rss</channel></rss>")?
+    std.sys.write_text("site/atom.xml", atom)?
+    std.sys.write_text("site/sitemap.xml", "$sitemap</urlset>")?
+}
+
+priv fn copy_assets(path: str, visible: Set<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("site/$path")?
+    for entry in std.sys.Fs.list(path)? {
+        let name = entry.name
+        if name.starts_with(".") { continue }
+        if path == "assets/posts" && (entry.kind != .Dir || !visible.contains(name)) { continue }
+        let child = "$path/$name"
+        if entry.kind == .Dir {
+            copy_assets(child, visible)?
+        } else if entry.kind == .File {
+            std.sys.Fs.write("site/$child", std.sys.Fs.read(child)?)?
+        }
+    }
+}
+
+priv fn generate(origin: str, posts: Vec<Post>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    for path in ["site/posts", "site/tags", "site/assets"] {
+        if std.sys.Fs.exists(path)? { std.sys.Fs.remove_tree(path)? }
+        std.sys.Fs.make_dir_all(path)?
+    }
+    for asset in ["profile.jpg", "favicon.svg", "newsreader.woff2", "dm-sans.woff2",
+                  "newsreader-LICENSE.txt", "dm-sans-LICENSE.txt"] {
+        std.sys.Fs.write("site/$asset", std.sys.Fs.read("assets/$asset")?)?
+    }
+    if std.sys.Fs.exists("CNAME")? { std.sys.Fs.write("site/CNAME", std.sys.Fs.read("CNAME")?)? }
+    std.sys.write_text("site/style.css", std.sys.Fs.read_text("src/style.css")?)?
+    let visible: Set<str> = Set.new()
+    let tags: Vec<str> = []
+    let links = ""
+    for p in posts {
+        let _ = visible.insert(p.slug.clone())
+        std.sys.write_text("site/posts/${p.slug}.html", post_page(origin, p))?
+        links.push(post_link(p))
+        for tag in p.tags {
+            if !tags.contains(tag) { tags.push(tag.clone()) }
+        }
+    }
+    copy_assets("assets", visible)?
+    std.sys.write_text("site/index.html", home(origin, links))?
+    tags.sort()
+    let index = ""
+    for tag in tags {
+        index.push("<li><a href=\"/tags/$tag.html\">#$tag</a></li>")
+        let items = ""
+        for p in posts {
+            if p.tags.contains(tag) { items.push(post_link(p)) }
+        }
+        let path = "/tags/$tag.html"
+        std.sys.write_text("site$path", archive(origin, tag, items))?
+    }
+    std.sys.write_text("site/tags/index.html", archive(origin, "", index))?
+    syndicate(origin, posts, tags)?
+}
