@@ -1,0 +1,130 @@
+namespace studio
+
+@derive(std.Json)
+priv struct Git { branch: str, dirty: bool, ahead: Option<u64>, behind: Option<u64>, identity_ok: bool }
+@derive(std.Json)
+priv struct Status { version: str, origin: str, git: Git }
+@derive(std.Json)
+priv struct Published { ok: bool, commit: str, pushed: bool, url: str, scheduled: bool }
+
+priv fn git_error(message: str) -> Fault { fault(502, "git_failed", message) }
+priv fn git(args: Vec<str>, cwd: str = ".") -> str needs { std.sys.Process } fails { Fault } {
+    let .Some(result) = run("git", args, cwd) else { fail git_error("Git failed. Check the repository, credentials and network.") }
+    result
+}
+
+priv fn count(range: str) -> Option<u64> needs { std.sys.Process } {
+    let .Some(s) = run("git", ["rev-list","--count",range.clone()]) else { return .None }
+    try std.num.parse_u64(s)
+}
+
+priv fn origin() -> str needs { std.sys.Fs } fails { Fault, std.sys.IoError, std.Malformed } {
+    guard("CNAME")?
+    if !std.sys.Fs.exists("CNAME")? { return ORIGIN }
+    let domain = std.sys.Fs.read_text("CNAME")?.trim().lower()
+    for label in domain.split(".") {
+        if label.len() > 63 || !valid_slug(label) { fail invalid("domain","Invalid custom domain.") }
+    }
+    "https://$domain"
+}
+
+priv fn status() -> Status needs { std.sys.Fs, std.sys.Process } fails { Fault, std.sys.IoError, std.Malformed } {
+    let branch = run("git", ["branch","--show-current"]) ?? ""
+    let changes = run("git", ["status","--porcelain"]) ?? ""
+    let identity_ok = !(run("git", ["config","user.name"]) ?? "").is_empty() &&
+        !(run("git", ["config","user.email"]) ?? "").is_empty() &&
+        run("git", ["var","GIT_AUTHOR_IDENT"]).is_some() && run("git", ["var","GIT_COMMITTER_IDENT"]).is_some()
+    Status { version: "1", origin: origin()?, git: Git { branch, dirty: !changes.is_empty(), identity_ok,
+        ahead: count("origin/main..HEAD"), behind: count("HEAD..origin/main") } }
+}
+
+priv fn expected(url: str) -> bool {
+    let base = url.strip_suffix(".git") ?? url.clone()
+    base == "https://github.com/costerou/costerou.github.io" || base == "git@github.com:costerou/costerou.github.io"
+}
+
+priv fn publish(request: Publish, today: str) -> http.Response needs { std.sys.Fs, std.sys.Process } fails { Fault, std.sys.IoError, std.Malformed } {
+    let p = editable(request.slug, today)?
+    if p.status != "published" { fail conflict("Save as published first. Scheduled source becomes public immediately.") }
+    let info = status()?
+    if !info.git.identity_ok { fail git_error("Set Git user.name and user.email in this repository before publishing.") }
+    if info.git.branch != "main" { fail conflict("Publish from main only.") }
+    let remote = git(["remote","get-url","--all","origin"])?
+    if !expected(remote) || git(["remote","get-url","--push","--all","origin"])? != remote {
+        fail conflict("Expected the costerou.github.io GitHub origin.")
+    }
+    let message = request.message ?? "Publish ${p.slug}"
+    if message.trim().is_empty() || message.contains("\x00") { fail invalid("message","Enter a commit message.") }
+    let sha = sync(p, message, remote, today)?
+    http.Response.json(200, Published { ok: true, commit: sha, pushed: true, url: "${info.origin}${p.url}", scheduled: p.state == "scheduled" })
+}
+
+// Only the disposable clone performs a rebase. No stash, reset, or force push.
+priv fn sync(selected: Post, message: str, remote: str, today: str) -> str needs { std.sys.Fs, std.sys.Process } fails { Fault, std.sys.IoError, std.Malformed } {
+    let slug = selected.slug
+    let file = "posts/$slug.md"
+    let media = "assets/posts/$slug"
+    let head = git(["rev-parse","HEAD"])?
+    if !git(["diff","--cached","--name-only"])?.is_empty() { fail conflict("Commit or unstage staged changes first.") }
+    for path in git(["diff","--name-only","--no-renames","HEAD"])?.lines() {
+        if !path.is_empty() && path != file && !path.starts_with("$media/") { fail conflict("Commit unrelated tracked changes first.") }
+    }
+    let temp = scratch()?
+    defer { cleanup(temp) }
+    let dir = "$temp/tree"
+    let _ = git(["clone","--quiet","--no-local","--single-branch","--branch","main",".",dir.clone()])?
+    let _ = git(["remote","set-url","origin",remote.clone()],dir)?
+    if run("git", ["pull","--rebase","origin","main"],dir).is_none() {
+        let _ = run("git", ["rebase","--abort"],dir)
+        fail git_error("Pull failed. Resolve any conflicts locally and retry. Your edits are preserved.")
+    }
+    let upstream = git(["rev-parse","origin/main"],dir)?
+    if git(["rev-parse","HEAD"],dir)? != upstream || run("git", ["merge-base","--is-ancestor",head.clone(),upstream.clone()],dir).is_none() {
+        fail conflict("Local commits or diverged history detected. Sync main manually.")
+    }
+    if !git(["diff","--name-only",head.clone(),upstream.clone(),"--",file.clone(),media.clone()],dir)?.is_empty() {
+        fail conflict("Upstream changed this post or its media. Merge those changes manually.")
+    }
+    guard("$dir/$file")?
+    guard("$dir/$media")?
+    let _ = std.sys.Fs.copy_file(file,"$dir/$file")?
+    let copied = parse_post("$slug.md", std.sys.Fs.read_text("$dir/$file")?, today)?
+    if std.json.encode(copied) != std.json.encode(selected) { fail conflict("Post changed during sync. Review it and retry.") }
+    let has_media = std.sys.Fs.exists("$dir/$media")?
+    if has_media { std.sys.Fs.remove_tree("$dir/$media")? }
+    let files = library(slug)?
+    if !selected.cover.is_empty() && !std.sys.Fs.exists(selected.cover.strip_prefix("/") ?? "")? {
+        fail invalid("cover","The cover file is missing.")
+    }
+    let paths: Vec<str> = [file.clone()]
+    if !files.is_empty() {
+        std.sys.Fs.make_dir_all("$dir/$media")?
+        for item in files {
+            let _ = std.sys.Fs.copy_file("$media/${item.name}","$dir/$media/${item.name}")?
+        }
+    }
+    if has_media || !files.is_empty() { paths.push(media.clone()) }
+    let args: Vec<str> = ["add","--"]
+    for path in paths { args.push(path.clone()) }
+    let _ = git(args,dir)?
+    if git(["diff","--cached","--name-only"],dir)?.is_empty() { fail conflict("No saved changes to publish.") }
+    if run("blood", ["--frozen","check"],dir).is_none() || run("blood", ["--frozen","test"],dir).is_none() ||
+        run("blood", ["--frozen","build","--dev"],dir).is_none() || run("./blog", [],dir).is_none() { fail build_error() }
+    let name = git(["config","user.name"])?
+    let email = git(["config","user.email"])?
+    let _ = git(["-c","user.name=$name","-c","user.email=$email","commit","-m",message.clone()],dir)?
+    let sha = git(["rev-parse","HEAD"],dir)?
+    if git(["rev-parse","HEAD"])? != head || git(["branch","--show-current"])? != "main" ||
+        !git(["diff","--cached","--name-only"])?.is_empty() { fail conflict("The local checkout changed during the build.") }
+    if run("git", ["push","origin","main"],dir).is_none() { fail git_error("Push rejected. Check origin/main and Git credentials. Your edits are preserved.") }
+
+    // Fast-forward unrelated upstream files using Git's normal overwrite checks.
+    // Advance the selected index entries only. Never replace local working files.
+    let reconcile = git_error("Push succeeded. Local sync failed. Fetch origin/main and reconcile your changes manually.")
+    if run("git", ["fetch","--no-tags",dir.clone(),"main:refs/remotes/origin/main"]).is_none() ||
+        run("git", ["merge","--ff-only",upstream.clone()]).is_none() { fail reconcile }
+    let restore: Vec<str> = ["restore","--staged","--source=$sha","--"]
+    for path in paths { restore.push(path.clone()) }
+    if run("git",restore).is_none() || run("git", ["update-ref","refs/heads/main",sha.clone(),upstream.clone()]).is_none() { fail reconcile }
+    sha
+}

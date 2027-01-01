@@ -1,0 +1,89 @@
+namespace studio
+
+test "slugs ports and filenames reject unsafe input" {
+    assert valid_slug("hello-2")
+    for s in ["","A","x_1","-x","x-","a--b","a.b","../post","a/b","a\\b","abc%2F","café"] { assert !valid_slug(s) }
+    for name in ["..","/etc/passwd","..\\file",".hidden","a\x00b","x\ny"] { assert !safe(name) }
+    for name in ["a.js","a..b.png","%2f.png","<x>.jpg","x.png/other"] { assert !media_name(name) }
+    assert media_name("media-123.webp")
+    assert port_number("4321") == 4321 && port_number("65535") == 65535
+    for s in ["","0","+1"," 1","65536","9999999999999999999999"] { assert port_number(s) == 0 }
+}
+
+test "malformed metadata is never legacy" {
+    let meta = "title: Title\nslug: foo\ndate: 2024-02-29\n"
+    for extra in ["slug: foo","tags: [x, x]","status: scheduled","publish_at: 2027-01-01","cover: /assets/posts/foo/x.jpg","other: unknown"] {
+        let p: Option<Post> = try parse_post("foo.md","---\n$meta$extra\n---\n", "")
+        assert p.is_none()
+    }
+    for text in ["---\nfoo", "\n---\nfoo", "--- broken\n", "---\ntitle: foo\n---\n"] {
+        let p: Option<Post> = try parse_post("foo.md",text,"")
+        assert p.is_none()
+    }
+    assert !valid_date("1900-02-29") && valid_date("2000-02-29")
+    assert !timestamp("2027-01-01T24:00:00Z")
+}
+
+test "preserve YouTube and media directives verbatim for the generator" {
+    let body = ":::youtube https://youtu.be/abcdefghijk\n:::audio /assets/posts/foo/a.ogg\n"
+    let p = parse_post("foo.md","---\ntitle: Hello\nslug: foo\ndate: 2027-01-01\n---\n$body","")?
+    assert p.body == body && minutes(body) == 1
+    assert signature(b"RIFF1234WEBP","image/webp")
+    assert !signature(b"RIFF1234WAVE","image/webp")
+    assert !signature(b"<script>bad</script>","image/jpeg")
+    assert mime("movie.MP4") == "video/mp4" && mime("song.mp3") == "audio/mpeg"
+    let text = ""
+    for _i in 0..200 { text.push("word\t") }
+    assert minutes("") == 1 && minutes(text) == 1 && minutes("${text}more") == 2
+}
+
+test "HTTP origin enforcement CRUD immutable slugs and legacy protection" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.SystemProcess, Studio("127.0.0.1:4321") } {
+        std.sys.Fs.make_dir_all("posts")?
+        std.sys.write_text("posts/old file.txt","Legacy\nBody")?
+        let host = "Host: 127.0.0.1:4321"
+        let headers = "$host\r\nOrigin: http://127.0.0.1:4321\r\nContent-Type: application/json"
+        let data = std.json.encode(Input { title:"Hello", slug:"hello", date:"2027-01-01", status:"draft",
+            publish_at:.None, excerpt:"", tags:[], cover:"", cover_alt:"", body:"Hi" })
+        assert http.call(.Get,"/api/posts").status == 403
+        assert http.call(.Get,"/api/posts","$host\r\nOrigin: https://example.com").status == 403
+        assert http.call(.Post,"/api/posts",host,data).status == 403
+        assert http.call(.Post,"/api/posts",headers,data).status == 201
+        assert http.call(.Post,"/api/posts",headers,data).status == 409
+        assert http.call(.Get,"/api/posts/hello",host).status == 200
+        assert http.call(.Put,"/api/posts/hello",headers,data.replace("hello","other")).status == 409
+        assert http.call(.Put,"/api/posts/hello",headers,data).status == 200
+        assert http.call(.Get,"/api/posts/old%20file.txt",host).status == 200
+        assert http.call(.Delete,"/api/posts/old%20file.txt",headers).status == 409
+        assert http.call(.Post,"/api/publish",headers,"{\"slug\":\"hello\"}").status == 409
+        assert http.call(.Delete,"/api/posts/hello",headers).status == 200
+        assert http.call(.Get,"/api/posts/hello",host).status == 404
+    }
+}
+
+test "only canonical repository remotes may publish" {
+    assert expected("git@github.com:costerou/costerou.github.io.git")
+    assert expected("https://github.com/costerou/costerou.github.io")
+    assert !expected("https://example.com/costerou/costerou.github.io")
+    assert !expected("https://github.com/costerou/costerou.github.io.git/other")
+}
+
+
+test "media references, wrong methods, traversal and symlinks" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.SystemProcess, Studio("127.0.0.1:4321") } {
+        std.sys.Fs.make_dir_all("posts")?
+        std.sys.Fs.make_dir_all("assets/posts/foo")?
+        std.sys.write_text("assets/posts/foo/img.webp","fixture")?
+        std.sys.write_text("posts/foo.md","---\ntitle: Hello\nslug: foo\ndate: 2027-01-01\n---\n![img](/assets/posts/foo/img.webp)")?
+        let headers = "Host: 127.0.0.1:4321\r\nOrigin: http://127.0.0.1:4321"
+        assert http.call(.Delete,"/api/media/foo/img.webp",headers).status == 409
+        assert http.call(.Patch,"/api/posts/foo",headers).status == 405
+        assert http.call(.Get,"/api/posts/a%2Fb",headers).status == 403
+        assert http.call(.Get,"/assets/posts/foo/%2e%2e",headers).status >= 400
+        assert http.call(.Post,"/api/media/foo?name=..%2Fx.webp",headers,"bad").status == 422
+        assert http.call(.Delete,"/api/posts/foo",headers).status == 200
+        assert std.sys.Fs.exists("assets/posts/foo/img.webp")?
+        std.sys.Fs.symlink("foo","assets/posts/link")?
+        assert http.call(.Get,"/assets/posts/link/img.webp",headers).status == 403
+    }
+}
